@@ -21,6 +21,27 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   // Basic content security for API responses
   res.setHeader("X-XSS-Protection", "1; mode=block");
+  // M6: Content-Security-Policy for the same-origin SPA. The Vite build emits
+  // no inline <script> (only an external module script) and no inline <style>
+  // in index.html, but 'unsafe-inline' is kept for styles only as a
+  // conservative measure (Tailwind/runtime-injected styles) — VERIFY LIVE:
+  // try removing it after confirming the built app renders without CSP
+  // violations. Google Fonts are the only external origin the app loads.
+  // API responses are JSON, so default-src 'self' is safe for them.
+  res.setHeader(
+    "Content-Security-Policy",
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "img-src 'self' data: blob:",
+      "connect-src 'self'",
+      "frame-ancestors 'self'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join("; "),
+  );
   next();
 });
 
@@ -38,12 +59,49 @@ app.use(
   }),
 );
 
-// CORS — open so API calls work from Vite dev server and Expo.
-// In production the frontend is served from the same origin, so CORS
-// headers are not needed for browser clients.
-app.use(cors({ credentials: true, origin: true }));
+// H1: CORS allowlist — the old `origin: true` reflected ANY origin with
+// credentials, so any website could make authenticated cross-origin calls.
+// Production default is same-origin only (no cross-origin credentials at
+// all). Extra origins must be listed explicitly in CORS_ORIGINS
+// (comma-separated). Development also allows the local Vite dev server
+// (default port 3000, overridable via PORT) and LAN hosts the Vite proxy
+// already serves; those dev origins never apply in production.
+const isProduction = process.env.NODE_ENV === "production";
+const corsAllowlist = new Set(
+  (process.env.CORS_ORIGINS ?? "")
+    .split(",")
+    .map(o => o.trim())
+    .filter(Boolean),
+);
+if (!isProduction) {
+  for (const port of [3000, 5173, 18429]) corsAllowlist.add(`http://localhost:${port}`);
+}
+app.use(
+  cors({
+    credentials: true,
+    origin: (origin, callback) => {
+      // Same-origin / non-browser requests carry no Origin header — allow.
+      if (!origin) return callback(null, true);
+      if (corsAllowlist.has(origin)) return callback(null, true);
+      // Dev convenience: allow any http://localhost:<port> / LAN-host origin
+      // in development only (Vite dev server runs on 0.0.0.0 / LAN IPs).
+      if (!isProduction && /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(origin)) {
+        return callback(null, true);
+      }
+      logger.warn({ origin }, "CORS: rejecting cross-origin request from non-allowlisted origin");
+      return callback(null, false);
+    },
+  }),
+);
 
-app.use(express.json({ limit: "5mb" }));
+// Capture the raw request body so the WhatsApp webhook (C7) can verify the
+// X-Hub-Signature-256 HMAC-SHA256 over the exact bytes Meta signed.
+app.use(express.json({
+  limit: "5mb",
+  verify: (req, _res, buf) => {
+    (req as unknown as { rawBody?: Buffer }).rawBody = buf;
+  },
+}));
 app.use(express.urlencoded({ extended: true, limit: "5mb" }));
 
 // ── API routes ───────────────────────────────────────────────────────────────

@@ -62,4 +62,7 @@ channel = "stable-25_05"
 [userenv]
 
 [userenv.shared]
-FOUNDER_PASSWORD = "bsch2024"
+# C6 (audit 2026-11-30): the committed FOUNDER_PASSWORD literal was removed.
+# Set FOUNDER_PASSWORD in the Replit Secrets tab (or as an env var) instead —
+# never commit a password. NOTE: the old value was public in git history and
+# MUST be rotated by Ahmed wherever it was ever used.

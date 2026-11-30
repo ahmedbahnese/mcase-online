@@ -1,3 +1,7 @@
+-- NOTE (audit 2026-11-30, H7): the AUTHORITATIVE schema is
+-- supabase/migrations/0000_premium_phalanx.sql (+ 0001/0002) and the
+-- Drizzle schema in lib/db/src/schema/. This legacy migrations/ folder is
+-- kept for history; do not treat it as the source of truth for new setups.
 -- ============================================================
 -- Migration 001 — Initial Schema
 -- BSCH — نظام إدارة الحالات الطبية

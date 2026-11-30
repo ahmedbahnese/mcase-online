@@ -1,7 +1,1 @@
-{
-  "DB_HOST": "127.0.0.1",
-  "DB_PORT": "3306",
-  "DB_USER": "bsch_user",
-  "DB_PASSWORD": "your_strong_password_here",
-  "DB_NAME": "bsch_db"
-}
+{"DATABASE_URL":"postgresql://postgres.[project-ref]:[password]@[pooler-host]:6543/postgres?pgbouncer=true","FOUNDER_PASSWORD":"replace-with-a-strong-password","SESSION_SECRET":"replace-with-at-least-32-random-characters","_note":"CORRECTION 2026-11-30 (audit M15): the desktop app does NOT use MySQL — the old DB_HOST / DB_PORT 3306 / DB_USER / DB_NAME fields were removed because no server code reads them. The API server requires a PostgreSQL DATABASE_URL (Supabase) — see lib/db/src/index.ts. Set DATABASE_URL as an environment variable (NOTE: this file is NOT read by the current electron/main.js — the docs claim otherwise; wiring it up is an open item, see AUDIT-2026-11-30.md H4). There is no SQLite/MySQL fallback in the server."}

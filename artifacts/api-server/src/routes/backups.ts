@@ -64,7 +64,11 @@ router.get("/backups/:id/download", requireFounder, async (req, res): Promise<vo
     res.status(404).json({ error: "النسخة غير موجودة" });
     return;
   }
-  const filename = `bsch-backup-${backup.backupName}-${backup.id}.json`.replace(/\s+/g, "_");
+  // M1: sanitize the user-controlled backup name before putting it in
+  // Content-Disposition — quotes / newlines / non-ASCII could inject extra
+  // headers or break the download. Falls back to a safe `backup-<id>` name.
+  const safeName = backup.backupName.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/_+/g, "_").replace(/^[_.-]+|[_.-]+$/g, "").slice(0, 80) || `backup-${backup.id}`;
+  const filename = `bsch-backup-${safeName}-${backup.id}.json`;
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
   res.setHeader("Content-Type", "application/json");
   res.send(backup.backupData);

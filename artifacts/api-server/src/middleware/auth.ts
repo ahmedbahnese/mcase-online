@@ -1,14 +1,16 @@
 import { Request, Response, NextFunction, RequestHandler } from "express";
 import { db, settingsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
+import { SESSION_COOKIE, verifySession } from "../lib/session";
 
-const SESSION_COOKIE = "bsch_session";
-
+// C1: the raw cookie value is a signed `<payload>.<hmac>` token; only a payload
+// whose HMAC verifies against SESSION_SECRET is accepted. Unsigned / tampered
+// cookies (including the old bare "founder" value) are rejected everywhere.
 function getSession(cookieHeader: string | undefined): string | null {
   if (!cookieHeader) return null;
   for (const pair of cookieHeader.split(";")) {
     const [k, v] = pair.trim().split("=");
-    if (k?.trim() === SESSION_COOKIE) return decodeURIComponent(v?.trim() ?? "");
+    if (k?.trim() === SESSION_COOKIE) return verifySession(decodeURIComponent(v?.trim() ?? ""));
   }
   return null;
 }
@@ -36,9 +38,13 @@ async function getNamedAccess(name: string): Promise<NamedAccessRecord | undefin
 }
 
 export function pageAccess(record: NamedAccessRecord | undefined, href: string): "none" | "view" | "edit" {
-  if (record?.pagePermissions?.length) return record.pagePermissions.find(p => p.href === href)?.access ?? "none";
-  if (record?.allowedPages?.length && !record.allowedPages.includes(href)) return "none";
-  return record?.canEdit === false ? "view" : "edit";
+  // C2 (fail closed): an unknown / empty record — including when the DB lookup
+  // above failed and getNamedAccess returned undefined — gets NO access.
+  // The old code fell through to "edit" for any record without explicit flags.
+  if (!record) return "none";
+  if (record.pagePermissions?.length) return record.pagePermissions.find(p => p.href === href)?.access ?? "none";
+  if (record.allowedPages?.length && !record.allowedPages.includes(href)) return "none";
+  return record.canEdit === false ? "view" : "edit";
 }
 
 function meetsAccess(actual: "none" | "view" | "edit", required: "view" | "edit") {

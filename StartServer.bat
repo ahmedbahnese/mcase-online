@@ -48,7 +48,9 @@ if "%LOG_LEVEL%"=="" set "LOG_LEVEL=info"
 if "%HOST%"=="" set "HOST=0.0.0.0"
 set "FRONTEND_DIR=artifacts\bsch\dist\public"
 
-REM BSCH uses a local SQLite database; no PostgreSQL service is required.
+REM H4 (audit 2026-11-30): BSCH uses PostgreSQL via DATABASE_URL (Supabase) —
+REM there is NO SQLite database in the server. Set DATABASE_URL in .env
+REM (see .env.example) before starting; without it the server exits.
 echo Server host: %HOST%
 echo Server port: %PORT%
 echo.

@@ -10,7 +10,10 @@ export const pool = new Pool({
   max: Number(process.env.DB_POOL_MAX ?? 5),
   idleTimeoutMillis: 10_000,
   connectionTimeoutMillis: 10_000,
-  ssl: databaseUrl.includes("supabase.co") ? { rejectUnauthorized: false } : undefined,
+  // H9: never disable TLS verification. Supabase (and any TLS host) uses the
+  // default certificate verification; rejectUnauthorized:false previously
+  // accepted any certificate, including attacker-presented ones.
+  ssl: databaseUrl.includes("supabase.co") ? true : undefined,
 });
 
 export const db = drizzle(pool, { schema });

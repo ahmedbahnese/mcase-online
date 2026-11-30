@@ -9,10 +9,11 @@
 FROM node:22-alpine AS frontend-builder
 WORKDIR /workspace
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 # Copy workspace manifests first (layer cache)
 COPY pnpm-workspace.yaml ./
+COPY pnpm-lock.yaml ./
 COPY package.json ./
 
 # Copy all lib and artifact package manifests for workspace linking
@@ -21,7 +22,7 @@ COPY artifacts/bsch/package.json ./artifacts/bsch/
 COPY artifacts/api-server/package.json ./artifacts/api-server/
 
 # Install all workspace dependencies
-RUN pnpm install
+RUN pnpm install --frozen-lockfile
 
 # Copy frontend source
 COPY artifacts/bsch/ ./artifacts/bsch/
@@ -35,15 +36,16 @@ RUN pnpm --filter @workspace/bsch run build
 FROM node:22-alpine AS api-builder
 WORKDIR /workspace
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 COPY pnpm-workspace.yaml ./
+COPY pnpm-lock.yaml ./
 COPY package.json ./
 COPY lib/ ./lib/
 COPY artifacts/api-server/package.json ./artifacts/api-server/
 COPY artifacts/bsch/package.json ./artifacts/bsch/
 
-RUN pnpm install
+RUN pnpm install --frozen-lockfile
 
 COPY artifacts/api-server/ ./artifacts/api-server/
 

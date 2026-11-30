@@ -125,7 +125,11 @@ const FRONTEND_DIR   = isDev
   ? getResourcePath('artifacts', 'bsch', 'dist', 'public')
   : getResourcePath('public');
 
-// ─── Local SQLite database ─────────────────────────────────────────────────────
+// ─── Local data directory (NOT a SQLite database) ────────────────────────────
+// H4 (audit 2026-11-30): despite the old section title, the server has NO
+// SQLite support — lib/db is PostgreSQL-only (DATABASE_URL, Supabase).
+// This only picks a per-user directory for OCR temp/cache files
+// (BSCH_DATA_DIR). Do not mistake BSCH_DATABASE_PATH for a working DB.
 function loadDbConfig() {
   const dataDir = app.getPath('userData');
   fs.mkdirSync(dataDir, { recursive: true });
@@ -150,6 +154,28 @@ function startApiServer() {
   }
 
   const dbConfig = loadDbConfig();
+
+  // H4 (audit 2026-11-30): the API server REQUIRES DATABASE_URL (PostgreSQL /
+  // Supabase, see lib/db/src/index.ts) and has no SQLite fallback in the
+  // server bundle — the old "local SQLite database" comment/config below only
+  // sets BSCH_DATA_DIR for OCR temp files. If DATABASE_URL is missing here,
+  // fail with a specific message instead of the generic "DATABASE_URL is
+  // required" throw from the child process. NOTE: main.js does NOT currently
+  // read electron/bsch.config.json (docs claim it does — open item, see
+  // AUDIT-2026-11-30.md), so the working path today is the DATABASE_URL
+  // environment variable. Adding real SQLite support is out of scope — it
+  // needs Ahmed's decision (see AUDIT-2026-11-30.md, open item H4).
+  if (!process.env.DATABASE_URL) {
+    const msg =
+      'DATABASE_URL is not set. The BSCH server needs a PostgreSQL connection string ' +
+      '(Supabase). Set the DATABASE_URL environment variable before launching ' +
+      '(note: bsch.config.json is not read by this version of the app), then restart.';
+    apiStartError = msg;
+    console.error('[API SPAWN ERR]', msg);
+    writeDiagnostic(`API ERR: ${msg}`);
+    dialog.showErrorBox('قاعدة البيانات غير مضبّطة', msg);
+    return;
+  }
 
   apiProcess = spawn(process.execPath, ['--enable-source-maps', SERVER_ENTRY], {
     env: {
@@ -195,9 +221,10 @@ function startApiServer() {
 function waitForApi(retries = 60, delayMs = 500) {
   return new Promise((resolve, reject) => {
     const check = (n) => {
-      http.get(`${API_URL}/api/health`, (res) => {
-        // Any HTTP response below 500 proves that the API is reachable.
-        // /api/health is protected and may correctly return 401 before login.
+      // L8 (audit 2026-11-30): the old /api/health path never existed — the
+      // real route is /api/healthz (public, routes/health.ts). Any HTTP
+      // response below 500 proves that the API is reachable.
+      http.get(`${API_URL}/api/healthz`, (res) => {
         if (res.statusCode && res.statusCode < 500) resolve();
         else if (n > 0) setTimeout(() => check(n - 1), delayMs);
         else reject(new Error(apiStartError || 'API server did not start in time'));

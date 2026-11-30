@@ -30,7 +30,6 @@ async function buildAll() {
     external: [
       "*.node",
       "sharp",
-      "pg",
       "tesseract.js",
       "tesseract.js-core",
       "@tesseract.js-data/ara",

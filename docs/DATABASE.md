@@ -1,3 +1,22 @@
+> **CORRECTION — 2026-11-30 (audit): this document is STALE and mostly wrong.**
+>
+> - The app is **PostgreSQL / Supabase only — NOT MySQL**. There is no MySQL
+>   (`mysql2`, `drizzle-orm/mysql-core`, port 3306) anywhere in the server code;
+>   the connection is `pg` + Drizzle PostgreSQL in `lib/db/src/index.ts`.
+> - The 7-table schema below is stale. The authoritative schema is
+>   `supabase/migrations/0000_premium_phalanx.sql` (+ `0001`, `0002`) and the
+>   Drizzle schema in `lib/db/src/schema/` — dozens of tables (outpatient
+>   clinics/appointments, OVR, audit logs, backups, messaging, …).
+> - The documented default password **`bsch2024` is REMOVED** (audit C4/C6).
+>   There is no default login password: set `FOUNDER_PASSWORD` (or the stored
+>   `login_password` setting) or login is disabled. The old password was
+>   committed in git history and **must be rotated** wherever it was used.
+> - `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_NAME` are not read by the server;
+>   the server reads a single `DATABASE_URL`. See `.env.example`.
+>
+> The rest of this file is kept as-is for history and is NOT rewritten in
+> this pass — do not follow its MySQL instructions.
+
 # BSCH — Database Documentation
 
 **Engine:** MySQL 8.0+  

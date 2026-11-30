@@ -1,9 +1,16 @@
 import { Router } from "express";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
+import { logger } from "../lib/logger";
 import { db, inboundMessagesTable, outpatientBookingRequestsTable, outpatientClinicsTable, settingsTable, waitingCasesTable } from "@workspace/db";
 import { requirePageAccess } from "../middleware/auth";
 
+// C3: messaging ACTIONS live on this router, mounted behind requireAuth in
+// routes/index.ts. Webhook endpoints live on webhookRouter below, which stays
+// public but verifies its own secrets (C7).
 const router = Router();
+const webhookRouter = Router();
+export { router as messagingRouter, webhookRouter };
 const setting = async (key: string) => (await db.select({ value: settingsTable.value }).from(settingsTable).where(eq(settingsTable.key, key)).limit(1))[0]?.value ?? "";
 const clean = (value: unknown) => String(value ?? "—").trim() || "—";
 const careLabel: Record<string, string> = { intensive_care_high: "عناية", intensive_care_medium: "عناية", picu: "عناية", incubator: "حضانة", internal: "داخلي" };
@@ -68,7 +75,7 @@ router.post("/waiting-cases/:id/assessment/send", requirePageAccess("/waiting-ca
   res.json(results);
 });
 
-router.get("/webhooks/whatsapp", async (req, res) => {
+webhookRouter.get("/webhooks/whatsapp", async (req, res) => {
   const mode = String(req.query["hub.mode"] ?? "");
   const token = String(req.query["hub.verify_token"] ?? "");
   const challenge = String(req.query["hub.challenge"] ?? "");
@@ -76,7 +83,63 @@ router.get("/webhooks/whatsapp", async (req, res) => {
   res.sendStatus(403);
 });
 
-router.post("/webhooks/whatsapp", async (req, res) => {
+// C7: timing-safe comparison for secrets / signatures (length-mismatch safe).
+function timingSafeCompare(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+const isProduction = process.env.NODE_ENV === "production";
+
+/**
+ * C7 (WhatsApp): verify X-Hub-Signature-256 (HMAC-SHA256 of the raw request
+ * body, keyed by the stored WhatsApp app secret, settings key
+ * "whatsapp_app_secret"). Fail CLOSED in production when no app secret is
+ * configured; warn + allow in development only. The raw body is captured by
+ * express.json's verify callback in app.ts; if it is unavailable (e.g. a
+ * different body parser), fall back to the re-serialised JSON body.
+ */
+async function verifyWhatsAppSignature(req: any): Promise<boolean> {
+  const appSecret = await setting("whatsapp_app_secret");
+  const signature = req.header("X-Hub-Signature-256") ?? "";
+  if (!appSecret) {
+    if (isProduction) {
+      logger.warn("Rejecting WhatsApp webhook: no whatsapp_app_secret is configured (production fail-closed)");
+      return false;
+    }
+    logger.warn("WhatsApp webhook accepted WITHOUT signature verification (dev only — no whatsapp_app_secret configured)");
+    return true;
+  }
+  if (!signature.startsWith("sha256=")) return false;
+  const rawBody: Buffer | undefined = (req as any).rawBody;
+  const bodyBytes = rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}), "utf8");
+  const expected = `sha256=${createHmac("sha256", appSecret).update(bodyBytes).digest("hex")}`;
+  return timingSafeCompare(signature, expected);
+}
+
+/**
+ * C7 (Telegram): the webhook secret (settings key "telegram_webhook_secret")
+ * must be configured in production — otherwise Telegram webhook POSTs are
+ * rejected (fail closed). In development a missing secret only logs a warning.
+ * When configured, the X-Telegram-Bot-Api-Secret-Token header must match.
+ */
+async function verifyTelegramSecret(req: any): Promise<boolean> {
+  const secret = await setting("telegram_webhook_secret");
+  if (!secret) {
+    if (isProduction) {
+      logger.warn("Rejecting Telegram webhook: no telegram_webhook_secret is configured (production fail-closed)");
+      return false;
+    }
+    logger.warn("Telegram webhook accepted WITHOUT secret verification (dev only — no telegram_webhook_secret configured)");
+    return true;
+  }
+  return timingSafeCompare(req.header("X-Telegram-Bot-Api-Secret-Token") ?? "", secret);
+}
+
+webhookRouter.post("/webhooks/whatsapp", async (req, res) => {
+  if (!(await verifyWhatsAppSignature(req))) { res.sendStatus(401); return; }
   res.sendStatus(200);
   const payload = req.body ?? {};
   const messages = payload.entry?.flatMap((entry: any) => entry.changes ?? []).flatMap((change: any) => change.value?.messages ?? []) ?? [];
@@ -89,9 +152,8 @@ router.post("/webhooks/whatsapp", async (req, res) => {
   }
 });
 
-router.post("/webhooks/telegram", async (req, res) => {
-  const secret = await setting("telegram_webhook_secret");
-  if (secret && req.header("X-Telegram-Bot-Api-Secret-Token") !== secret) { res.sendStatus(403); return; }
+webhookRouter.post("/webhooks/telegram", async (req, res) => {
+  if (!(await verifyTelegramSecret(req))) { res.sendStatus(401); return; }
   res.sendStatus(200);
   const message = req.body?.message;
   if (message) {

@@ -16,7 +16,7 @@ import callsRouter from "./calls";
 import outpatientRouter from "./outpatient";
 import publicOutpatientRouter from "./public-outpatient";
 import waitingAttachmentsRouter from "./waiting-attachments";
-import messagingRouter from "./messaging";
+import messagingRouter, { webhookRouter } from "./messaging";
 import outpatientAdvancedRouter from "./outpatient-advanced";
 
 const router: IRouter = Router();
@@ -25,10 +25,15 @@ const router: IRouter = Router();
 router.use(healthRouter);
 router.use(authRouter);
 router.use(publicOutpatientRouter);
-router.use(messagingRouter);
+// C7: webhook endpoints stay public (they are verified by their own secrets,
+// see messaging.ts) — they are a separate router from the messaging actions.
+router.use(webhookRouter);
 
 // ─── Protected (valid session required for all routes below) ─────────────────
 router.use(requireAuth);
+// C3: messaging actions (e.g. POST /waiting-cases/:id/assessment/send) now
+// require a valid session; previously messagingRouter was mounted publicly.
+router.use(messagingRouter);
 router.use(departmentsRouter);
 router.use(casesRouter);
 router.use(waitingCasesRouter);

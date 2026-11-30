@@ -3,6 +3,13 @@
 -- Complete Database Schema
 -- PostgreSQL 14+
 --
+-- NOTE (audit 2026-11-30, H7): the AUTHORITATIVE schema is
+-- supabase/migrations/0000_premium_phalanx.sql (+ 0001/0002) and the
+-- Drizzle schema in lib/db/src/schema/. This file is a snapshot that can
+-- drift — verify against supabase/migrations/0000 before trusting it for
+-- a fresh database. The legacy migrations/ folder is NOT authoritative:
+-- migrations/004 was SQLite syntax and is now marked SUPERSEDED.
+--
 -- This file reflects the current production schema including
 -- all migrations applied to date. Use this to create a fresh
 -- database. For incremental migrations see migrations/

@@ -41,7 +41,10 @@ services:
       PORT: 8080
       DATABASE_URL: postgresql://bsch_user:${DB_PASSWORD}@db:5432/bsch_db
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required — set it in .env}
-      FOUNDER_PASSWORD: ${FOUNDER_PASSWORD:-bsch2024}
+      # C4 (audit 2026-11-30): no default passwords. If FOUNDER_PASSWORD /
+      # SETTINGS_PASSWORD are unset, login is disabled (see routes/auth.ts) and
+      # the settings password check fails — set both in .env before first run.
+      FOUNDER_PASSWORD: ${FOUNDER_PASSWORD:-}
       SETTINGS_PASSWORD: ${SETTINGS_PASSWORD:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:

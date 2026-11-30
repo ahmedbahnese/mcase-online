@@ -1,6 +1,12 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { initDatabase } from "./lib/db-init";
+import { getSessionSecret } from "./lib/session";
+
+// C1: SESSION_SECRET is REQUIRED in production — fail fast at startup before
+// listening. In development getSessionSecret() generates an ephemeral secret
+// and logs a warning instead.
+getSessionSecret();
 
 const rawPort = process.env["PORT"];
 const host = process.env["HOST"] ?? "0.0.0.0";
