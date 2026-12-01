@@ -25,7 +25,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LABELS, translate, formatDateAr } from "@/lib/constants";
 import { ReportExportMenu } from "@/components/report-export-menu";
-import { shareTextOnWhatsApp } from "@/lib/report-export";
+import { shareTextOnWhatsApp, normalizeWhatsAppPhone } from "@/lib/report-export";
 import { exportArabicXlsx } from "@/lib/excel-export";
 import { useAppSettings } from "@/contexts/settings-context";
 import { ReportWatermark } from "@/components/report-watermark";
@@ -695,7 +695,7 @@ function CasesTable({ cases, printCases, onAction, onDelete, isLoading, selected
                       onClick={() => onAction(c)}>
                       <Edit2 className="h-3 w-3" /> تعديل / إجراء
                     </Button>
-                    <Button size="sm" variant="outline" className="h-7 w-7 p-0 text-green-600 hover:bg-green-50 dark:hover:bg-green-950" title="مشاركة واتساب" onClick={e => { e.stopPropagation(); shareTextOnWhatsApp(c.parentPhone, buildEmergencyWhatsappText(c)); }}><MessageCircle className="h-3.5 w-3.5" /></Button>
+                    <Button size="sm" variant="outline" className="h-7 w-7 p-0 text-green-600 hover:bg-green-50 dark:hover:bg-green-950" title="مشاركة واتساب" onClick={e => { e.stopPropagation(); shareTextOnWhatsApp(c.parentPhone, buildEmergencyWhatsappText(c)); if (!normalizeWhatsAppPhone(c.parentPhone)) toast.warning("رقم الأهل المسجّل غير مكتمل — اختر جهة الاتصال من واتساب"); }}><MessageCircle className="h-3.5 w-3.5" /></Button>
                     <Button size="sm" variant="outline" className="h-7 w-7 p-0" title="إرسال التقييم للمجموعتين" onClick={async e => { e.stopPropagation(); try { await apiPost(`/api/waiting-cases/${c.id}/assessment/send`, {}); toast.success("تم إرسال التقييم إلى القنوات المفعلة"); } catch (error: any) { toast.error(error.message || "فشل إرسال التقييم"); } }}><Send className="h-3.5 w-3.5" /></Button>
                     {isFounder && <ConfirmDialog
                       trigger={

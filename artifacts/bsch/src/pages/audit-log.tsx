@@ -110,6 +110,7 @@ const DETAIL_VALUE_LABELS: Record<string, Record<string, string>> = {
   caseType: LABELS.CARE_TYPES,
   careType: LABELS.CARE_TYPES,
   artificialRespiration: LABELS.ARTIFICIAL_RESPIRATION,
+  mobe: LABELS.ARTIFICIAL_RESPIRATION,
   section: LABELS.WAITING_SECTION,
 };
 

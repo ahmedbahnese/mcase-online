@@ -277,8 +277,25 @@ export type ShareOutcome =
   | { kind: "shared" }
   | { kind: "downloaded"; whatsappUrl: string };
 
+/**
+ * Normalise a phone number to the international format WhatsApp requires
+ * (Egypt: 20xxxxxxxxxx, 12 digits). Returns null when the stored number
+ * is missing or too short to be a real number — e.g. the test cases that
+ * only have "010" saved — so callers fall back to the contact picker
+ * instead of opening WhatsApp on an invalid number (the app rejects the
+ * link outright in that case).
+ */
+export function normalizeWhatsAppPhone(phone: string | null | undefined): string | null {
+  const digits = (phone ?? "").replace(/[^0-9]/g, "");
+  if (digits.startsWith("0020") && digits.length === 14) return digits.slice(2);
+  if (/^20\d{10}$/.test(digits)) return digits;
+  if (/^01\d{9}$/.test(digits)) return `20${digits.slice(1)}`;
+  if (/^1\d{9}$/.test(digits)) return `20${digits}`;
+  return null;
+}
+
 function buildWhatsappUrl(phone: string, text: string): string {
-  const cleanPhone = phone.replace(/[^0-9]/g, "");
+  const cleanPhone = normalizeWhatsAppPhone(phone);
   const encoded = encodeURIComponent(text);
   return cleanPhone
     ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encoded}`
@@ -296,10 +313,7 @@ export function shareTextOnWhatsApp(
   phone: string | null | undefined,
   text: string,
 ): void {
-  const digits = (phone ?? "").replace(/[^0-9]/g, "");
-  let normalized = digits;
-  if (/^01\d{9}$/.test(digits)) normalized = `20${digits.slice(1)}`;
-  else if (digits.startsWith("0020")) normalized = digits.slice(2);
+  const normalized = normalizeWhatsAppPhone(phone);
   const url = normalized
     ? `https://api.whatsapp.com/send?phone=${normalized}&text=${encodeURIComponent(text)}`
     : `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
