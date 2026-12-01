@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { useFounderLogin } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFounderLogin, getGetMeQueryKey } from "@workspace/api-client-react";
 import { Activity, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ import { toast } from "sonner";
 export default function Login() {
   const [password, setPassword] = useState("");
   const [, setLocation] = useLocation();
+  const queryClient = useQueryClient();
   const login = useFounderLogin();
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -19,7 +21,11 @@ export default function Login() {
     login.mutate(
       { data: { password } },
       {
-        onSuccess: (data: any) => {
+        onSuccess: async (data: any) => {
+          // Refresh /api/auth/me BEFORE navigating: without this, App.tsx
+          // reads the stale logged-out /me (staleTime 30s) and bounces
+          // ProtectedRoute straight back to "/".
+          await queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() });
           setLocation(data?.isFounder ? "/dashboard" : (data?.startPage || "/dashboard"));
         },
         onError: () => {
