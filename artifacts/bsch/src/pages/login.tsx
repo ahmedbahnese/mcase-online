@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { toast } from "sonner";
+import { toast, Toaster } from "sonner";
 
 export default function Login() {
   const [password, setPassword] = useState("");
@@ -84,6 +84,17 @@ export default function Login() {
           </form>
         </CardContent>
       </Card>
+
+      {/* Sonner toast — the login route renders outside <Layout>, where the
+          app's only Toaster lives, so without this the wrong-password error
+          toast has nowhere to render and the failure is silent. */}
+      <Toaster
+        position="bottom-left"
+        richColors
+        closeButton
+        duration={4000}
+        toastOptions={{ className: "text-sm" }}
+      />
     </div>
   );
 }
