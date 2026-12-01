@@ -143,11 +143,27 @@ const PLAIN_TEXT_TOKENS: Record<string, string> = {
   box: "بوكس / نيزل كانيولا",
 };
 
+/** Entity types shown in the "النوع" column → Arabic. */
+const ENTITY_TYPE_LABELS: Record<string, string> = {
+  auth: "تسجيل الدخول",
+  case: "حالة",
+  department: "قسم",
+  incident_report: "تقرير حادث",
+  ovr_report: "تقرير واقعة",
+  waiting_case: "حالة طوارئ",
+};
+
 /** Translate standalone enum tokens inside a plain (non-JSON) details string. */
-function translatePlainTextDetails(text: string): string {
+function translatePlainTextDetails(text: string, deptNames?: Map<number, string>): string {
   const tokens = Object.keys(PLAIN_TEXT_TOKENS).sort((a, b) => b.length - a.length);
   const pattern = new RegExp(`\\b(${tokens.join("|")})\\b`, "g");
-  return text.replace(pattern, (m) => PLAIN_TEXT_TOKENS[m] ?? m);
+  let out = text.replace(pattern, (m) => PLAIN_TEXT_TOKENS[m] ?? m);
+  // Stored strings like "تم إضافة حالة جديدة للقسم رقم 3" → department name.
+  out = out.replace(/للقسم رقم (\d+)/g, (m, id) => {
+    const name = deptNames?.get(Number(id));
+    return name ? `للقسم ${name}` : m;
+  });
+  return out;
 }
 
 function formatDetails(details: string | null, deptNames?: Map<number, string>): string {
@@ -160,13 +176,14 @@ function formatDetails(details: string | null, deptNames?: Map<number, string>):
           let value: string;
           if (v === null || v === undefined || v === "") value = "—";
           else if (k === "departmentId" && deptNames?.has(Number(v))) value = deptNames.get(Number(v))!;
+          else if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) value = formatDateTimeAr(v);
           else value = DETAIL_VALUE_LABELS[k]?.[String(v)] ?? String(v);
           return `${DETAIL_LABELS[k] ?? k}: ${value}`;
         })
         .join(" • ");
     }
   } catch { /* not JSON — translate the plain text below */ }
-  return translatePlainTextDetails(details);
+  return translatePlainTextDetails(details, deptNames);
 }
 
 export default function AuditLog() {
@@ -312,7 +329,7 @@ export default function AuditLog() {
                         {log.action}
                       </span>
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{log.entityType}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{ENTITY_TYPE_LABELS[log.entityType] ?? log.entityType}</TableCell>
                     <TableCell className="text-sm font-medium">{log.entityName ?? "—"}</TableCell>
                     <TableCell className="text-xs text-muted-foreground max-w-[200px] truncate" title={log.details ?? undefined}>{formatDetails(log.details, deptNames)}</TableCell>
                     <TableCell className="text-xs">{log.performedBy ?? "—"}</TableCell>
