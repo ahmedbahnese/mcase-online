@@ -100,7 +100,6 @@ export function ReportExportMenu({
   const [busy, setBusy] = useState<BusyKind>(null);
   const [whatsappOpen, setWhatsappOpen] = useState(false);
   const [waFormat, setWaFormat] = useState<ReportFormat>("image");
-  const [waPhone, setWaPhone] = useState("");
   const [waMessage, setWaMessage] = useState("");
   const [waFallbackUrl, setWaFallbackUrl] = useState<string | null>(null);
 
@@ -151,7 +150,6 @@ export function ReportExportMenu({
   const handleWhatsappShare = () => run("whatsapp", async () => {
     const outcome = await shareReportOnWhatsApp(getHtml(), filenameBase, waFormat, {
       ...opts,
-      phone: waPhone,
       message: waMessage || title,
     });
     if (outcome.kind === "shared") {
@@ -221,7 +219,8 @@ export function ReportExportMenu({
               <MessageCircle className="h-5 w-5 text-green-600" /> مشاركة التقرير على واتساب
             </DialogTitle>
             <DialogDescription>
-              اختر الصيغة، وسيُرسل التقرير كملف مرفق.
+              اختر الصيغة، ثم اختر المحادثة في واتساب — الرسالة والملف جاهزان،
+              ويمكنك تعديل الرسالة قبل الإرسال.
             </DialogDescription>
           </DialogHeader>
 
@@ -246,18 +245,6 @@ export function ReportExportMenu({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="wa-phone">رقم واتساب (اختياري)</Label>
-              <Input
-                id="wa-phone"
-                dir="ltr"
-                inputMode="tel"
-                placeholder="05xxxxxxxx — اتركه فارغاً لاختيار جهة اتصال"
-                value={waPhone}
-                onChange={(e) => setWaPhone(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-2">
               <Label htmlFor="wa-message">الرسالة</Label>
               <Input
                 id="wa-message"
@@ -268,9 +255,10 @@ export function ReportExportMenu({
             </div>
 
             <p className="text-xs text-muted-foreground leading-relaxed">
-              على الموبايل: سيُفتح واتساب والملف مرفق جاهز للإرسال. على الكمبيوتر
-              أو المتصفحات التي لا تدعم المشاركة المباشرة: سيُحمَّل الملف وتُفتح
-              المحادثة — أرفق الملف المحمّل يدوياً.
+              على الموبايل: سيُفتح واتساب لتختار المحادثة، والملف مرفق والرسالة
+              جاهزة — عدّلها قبل الإرسال إن أردت. على الكمبيوتر أو المتصفحات
+              التي لا تدعم المشاركة المباشرة: سيُحمَّل الملف وتُفتح صفحة واتساب
+              لاختيار جهة الاتصال — أرفق الملف المحمّل يدوياً.
             </p>
 
             {waFallbackUrl && (

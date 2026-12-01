@@ -172,34 +172,71 @@ const RENDER_CSS = `
 .report-render-root .signatures small { margin-top: 4px; }
 `;
 
-/** Render the report HTML into a PNG data URL (A4-landscape width, 2x). */
+/** Render the report HTML into a PNG data URL (A4-landscape width, 2x).
+ *
+ * The render node must live in a normal on-screen position: html-to-image
+ * copies the node's computed styles into the SVG it renders, so the old
+ * off-screen trick (`position:fixed; left:-10000px` on the node itself)
+ * shifted the content 10000px out of the image and produced a blank white
+ * PNG (and blank PDF pages, which are sliced from the same image). The
+ * hiding now lives on an outer wrapper only — in the viewport but
+ * transparent (mobile browsers skip painting content placed off-screen,
+ * which is why the off-screen wrapper alone is not enough) — while the
+ * node passed to toPng sits at a normal position and opacity; the <style>
+ * travels inside the node so the clone carries its styles with it. */
 export async function renderReportPng(
   htmlBody: string,
   opts: ReportExportOptions,
 ): Promise<string> {
+  const wrapper = document.createElement("div");
+  wrapper.style.cssText =
+    "position:fixed;top:0;left:0;width:1122px;z-index:-1;opacity:0;pointer-events:none;";
   const root = document.createElement("div");
   root.className = "report-render-root";
-  root.style.cssText =
-    "position:fixed;top:0;left:-10000px;width:1122px;z-index:-1;overflow:hidden;";
-  const style = document.createElement("style");
-  style.textContent = RENDER_CSS;
   const logoHtml = opts.logoBase64
     ? `<div class="report-logo"><img src="${opts.logoBase64}" alt="logo" /></div>`
     : "";
   const watermarkHtml = opts.watermarkBase64
     ? `<div class="watermark" style="background-image:url('${opts.watermarkBase64}')"></div>`
     : "";
-  root.innerHTML = `${watermarkHtml}${logoHtml}${htmlBody}`;
-  document.body.appendChild(style);
-  document.body.appendChild(root);
+  root.innerHTML = `<style>${RENDER_CSS}</style>${watermarkHtml}${logoHtml}${htmlBody}`;
+  wrapper.appendChild(root);
+  document.body.appendChild(wrapper);
   try {
     if (document.fonts) await document.fonts.ready;
     await new Promise((r) => window.setTimeout(r, 200));
-    return await toPng(root, { pixelRatio: 2, backgroundColor: "#ffffff" });
+    const dataUrl = await toPng(root, { pixelRatio: 2, backgroundColor: "#ffffff" });
+    await assertNotBlank(dataUrl);
+    return dataUrl;
   } finally {
-    root.remove();
-    style.remove();
+    wrapper.remove();
   }
+}
+
+/** Reject a blank (all-white) render instead of silently sharing or
+ *  downloading an empty image — a real report always has text, borders
+ *  and coloured headers, so almost-white means the render failed. */
+async function assertNotBlank(dataUrl: string): Promise<void> {
+  const img = new Image();
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error("تعذر فحص الصورة المولّدة"));
+    img.src = dataUrl;
+  });
+  const scale = Math.min(1, 200 / img.naturalWidth);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  let nonWhite = 0;
+  const total = data.length / 4;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] < 245 || data[i + 1] < 245 || data[i + 2] < 245) nonWhite++;
+  }
+  if (nonWhite / total < 0.002) throw new Error("الصورة الناتجة فارغة — أعد المحاولة");
 }
 
 async function dataUrlToImage(dataUrl: string): Promise<HTMLImageElement> {
@@ -278,46 +315,22 @@ export type ShareOutcome =
   | { kind: "downloaded"; whatsappUrl: string };
 
 /**
- * Normalise a phone number to the international format WhatsApp requires
- * (Egypt: 20xxxxxxxxxx, 12 digits). Returns null when the stored number
- * is missing or too short to be a real number — e.g. the test cases that
- * only have "010" saved — so callers fall back to the contact picker
- * instead of opening WhatsApp on an invalid number (the app rejects the
- * link outright in that case).
+ * WhatsApp share always opens the CONTACT PICKER — never a saved number.
+ * The link carries only the pre-filled text (api.whatsapp.com/send?text=…):
+ * WhatsApp opens, the user picks any conversation, and the text sits in
+ * the message box editable before sending. (wa.me cannot do this: it
+ * requires a phone number in the URL.)
  */
-export function normalizeWhatsAppPhone(phone: string | null | undefined): string | null {
-  const digits = (phone ?? "").replace(/[^0-9]/g, "");
-  if (digits.startsWith("0020") && digits.length === 14) return digits.slice(2);
-  if (/^20\d{10}$/.test(digits)) return digits;
-  if (/^01\d{9}$/.test(digits)) return `20${digits.slice(1)}`;
-  if (/^1\d{9}$/.test(digits)) return `20${digits}`;
-  return null;
-}
-
-function buildWhatsappUrl(phone: string, text: string): string {
-  const cleanPhone = normalizeWhatsAppPhone(phone);
-  const encoded = encodeURIComponent(text);
-  return cleanPhone
-    ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encoded}`
-    : `https://api.whatsapp.com/send?text=${encoded}`;
+function buildWhatsappUrl(text: string): string {
+  return `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
 }
 
 /**
- * Open WhatsApp with a pre-filled TEXT message (no file).
- * When the family phone is known it opens that chat directly, so the
- * message is ready to send; otherwise WhatsApp opens its contact picker.
- * Egyptian mobiles (01xxxxxxxxx) are normalised to the international
- * format (20xxxxxxxxx) that wa.me requires.
+ * Open WhatsApp with a pre-filled TEXT message (no file) — the user picks
+ * the conversation in WhatsApp and can edit the text before sending.
  */
-export function shareTextOnWhatsApp(
-  phone: string | null | undefined,
-  text: string,
-): void {
-  const normalized = normalizeWhatsAppPhone(phone);
-  const url = normalized
-    ? `https://api.whatsapp.com/send?phone=${normalized}&text=${encodeURIComponent(text)}`
-    : `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-  window.open(url, "_blank");
+export function shareTextOnWhatsApp(text: string): void {
+  window.open(buildWhatsappUrl(text), "_blank");
 }
 
 /**
@@ -331,10 +344,10 @@ export async function shareReportOnWhatsApp(
   htmlBody: string,
   filenameBase: string,
   format: ReportFormat,
-  opts: ReportExportOptions & { phone?: string; message?: string },
+  opts: ReportExportOptions & { message?: string },
 ): Promise<ShareOutcome> {
   const text = opts.message?.trim() || opts.title;
-  const whatsappUrl = buildWhatsappUrl(opts.phone ?? "", text);
+  const whatsappUrl = buildWhatsappUrl(text);
   let file: File;
   if (format === "image") {
     const dataUrl = await renderReportPng(htmlBody, opts);
