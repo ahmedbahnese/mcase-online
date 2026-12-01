@@ -3,8 +3,8 @@
  * Word opens HTML files with .doc extension — this is the standard
  * browser-side Word export trick that works for Arabic RTL content.
  */
-export function exportWordDoc(htmlBody: string, filename: string) {
-  const doc = `<html xmlns:o='urn:schemas-microsoft-com:office:office'
+export function buildWordDocument(htmlBody: string): string {
+  return `<html xmlns:o='urn:schemas-microsoft-com:office:office'
     xmlns:w='urn:schemas-microsoft-com:office:word'
     xmlns='http://www.w3.org/TR/REC-html40'>
 <head>
@@ -29,7 +29,10 @@ ${htmlBody}
 </div>
 </body>
 </html>`;
+}
 
+export function exportWordDoc(htmlBody: string, filename: string) {
+  const doc = buildWordDocument(htmlBody);
   const blob = new Blob(['\uFEFF' + doc], { type: 'application/msword;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

@@ -98,7 +98,7 @@ function parseBackupData(value: unknown): { cases: any[]; waitingCases: any[] } 
   if (!parsed || typeof parsed !== "object") throw new Error("صيغة النسخة غير صالحة");
   const data = parsed as any;
   if (!Array.isArray(data.cases) || !Array.isArray(data.waitingCases)) {
-    throw new Error("النسخة يجب أن تحتوي على بيانات الحالات وقائمة الانتظار");
+    throw new Error("النسخة يجب أن تحتوي على بيانات الحالات وقسم الطوارئ");
   }
   return { cases: data.cases, waitingCases: data.waitingCases };
 }

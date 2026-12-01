@@ -1,7 +1,7 @@
 import { useLocation, useParams } from "wouter";
 import { useGetDepartment, useUpdateCase } from "@workspace/api-client-react";
 import { useAppSettings } from "@/contexts/settings-context";
-import { exportPDF } from "@/lib/pdf-export";
+import { ReportExportMenu } from "@/components/report-export-menu";
 import { exportArabicXlsx } from "@/lib/excel-export";
 import { ReportWatermark } from "@/components/report-watermark";
 
@@ -120,7 +120,7 @@ function exportToExcelFormatted(deptName: string, cases: any[], hospitalName: st
   });
 }
 
-import { Activity, ArrowLeft, Bed, Calendar, FileText, Plus, User, AlertTriangle, Search, Printer, FileSpreadsheet, Download, FileDown, PenLine, CheckCheck } from "lucide-react";
+import { Activity, ArrowLeft, Bed, Calendar, Plus, User, AlertTriangle, Search, FileSpreadsheet, PenLine, CheckCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -179,9 +179,7 @@ export default function DepartmentDetail() {
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
     a.download = `بيان-${dept.name}-${new Date().toISOString().slice(0,10)}.doc`; a.click();
   };
-  const handleExportPDF = () => {
-    exportPDF(buildDeptHtml(dept.name, filteredCases, hospital_name, rfJson, customValues), `dept-${dept.name}.pdf`, logo_base64, watermark_enabled ? logo_base64 : null);
-  };
+  const buildDeptHtmlForExport = () => buildDeptHtml(dept.name, filteredCases, hospital_name, rfJson, customValues);
 
   return (
     <ReportWatermark enabled={watermark_enabled} logo={logo_base64} className="space-y-6 animate-in fade-in">
@@ -222,18 +220,16 @@ export default function DepartmentDetail() {
                 : <><PenLine className="h-4 w-4" /> تعبئة الحقول</>}
             </Button>
           )}
-          <Button variant="outline" size="sm" className="gap-1" onClick={() => exportToExcelFormatted(dept.name, filteredCases, hospital_name, rfJson, customValues)}>
-            <FileSpreadsheet className="h-4 w-4" /> Excel
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={handleExportWord}>
-            <FileText className="h-4 w-4" /> Word
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={handleExportPDF}>
-            <FileDown className="h-4 w-4" /> PDF
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={handlePrint}>
-            <Printer className="h-4 w-4" /> طباعة
-          </Button>
+          <ReportExportMenu
+            title={`بيان حالات — ${dept.name}`}
+            filenameBase={`بيان-${dept.name}-${new Date().toISOString().slice(0, 10)}`}
+            getHtml={buildDeptHtmlForExport}
+            logoBase64={logo_base64}
+            watermarkBase64={watermark_enabled ? logo_base64 : null}
+            onPrint={handlePrint}
+            onWord={handleExportWord}
+            extraActions={[{ key: "excel", label: "Excel", icon: <FileSpreadsheet className="h-4 w-4 ml-2" />, onClick: () => exportToExcelFormatted(dept.name, filteredCases, hospital_name, rfJson, customValues) }]}
+          />
           <Button onClick={() => setLocation(`/add-case?departmentId=${dept.id}`)} size="sm">
             <Plus className="ml-2 h-4 w-4" />
             إضافة حالة

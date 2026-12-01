@@ -134,7 +134,7 @@ router.post("/cases", requirePageAccess("/add-case", "edit"), async (req, res): 
   const duplicate = existingNames.find(c => c.patientName.trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedName);
   const duplicateWaiting = existingWaiting.find(c => c.patientName.trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedName);
   if (duplicate || duplicateWaiting) {
-    let location = duplicateWaiting ? `قائمة الانتظار (${duplicateWaiting.section === "servo" ? "السيرفو" : "الاستقبال"})` : "أحد الأقسام";
+    let location = duplicateWaiting ? `قسم الطوارئ (${duplicateWaiting.section === "servo" ? "السيرفو" : "الاستقبال"})` : "أحد الأقسام";
     if (duplicate) {
       const [department] = await db.select({ name: departmentsTable.name }).from(departmentsTable).where(eq(departmentsTable.id, duplicate.departmentId));
       location = department?.name ?? location;

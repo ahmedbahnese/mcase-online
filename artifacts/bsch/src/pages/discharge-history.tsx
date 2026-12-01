@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { useGetCases, useUpdateCase } from "@workspace/api-client-react";
-import { LogOut, Search, RotateCcw, ArrowLeft, FileDown, FileText, Printer } from "lucide-react";
+import { LogOut, Search, RotateCcw, ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,8 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { LABELS, translate, formatDateAr, calcStayLabel } from "@/lib/constants";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { exportPDF } from "@/lib/pdf-export";
-import { exportWordDoc } from "@/lib/word-export";
+import { ReportExportMenu } from "@/components/report-export-menu";
 import { useAppSettings } from "@/contexts/settings-context";
 import { ReportWatermark } from "@/components/report-watermark";
 
@@ -98,15 +97,7 @@ export default function DischargeHistory() {
     });
   };
 
-  const handleExportPDF = () => {
-    const html = buildDischargeHtml(visible, hospital_name);
-    exportPDF(html, `discharge-history-${new Date().toISOString().slice(0,10)}.pdf`, logo_base64, watermark_enabled ? logo_base64 : null);
-  };
-
-  const handleExportWord = () => {
-    const html = buildDischargeHtml(visible, hospital_name);
-    exportWordDoc(html, `discharge-history-${new Date().toISOString().slice(0,10)}.doc`);
-  };
+  const buildDischargeHtmlForExport = () => buildDischargeHtml(visible, hospital_name);
 
   return (
     <ReportWatermark enabled={watermark_enabled} logo={logo_base64} className="space-y-6">
@@ -121,15 +112,14 @@ export default function DischargeHistory() {
           </p>
         </div>
         <div className="flex gap-2 flex-wrap no-print">
-          <Button variant="outline" size="sm" className="gap-1" onClick={handleExportWord}>
-            <FileText className="h-4 w-4" /> Word
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={handleExportPDF}>
-            <FileDown className="h-4 w-4" /> PDF
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={() => window.print()}>
-            <Printer className="h-4 w-4" /> طباعة
-          </Button>
+          <ReportExportMenu
+            title="سجل الخروج"
+            filenameBase={`discharge-history-${new Date().toISOString().slice(0, 10)}`}
+            getHtml={buildDischargeHtmlForExport}
+            logoBase64={logo_base64}
+            watermarkBase64={watermark_enabled ? logo_base64 : null}
+            onPrint={() => window.print()}
+          />
         </div>
       </div>
 

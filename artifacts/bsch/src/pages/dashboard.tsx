@@ -4,7 +4,7 @@ import { useGetDashboardStats, useGetDepartments, useGetCases } from "@workspace
 import { exportWordDoc } from "@/lib/word-export";
 import {
   Users, Activity, AlertTriangle, Clock, Wind, ArrowLeft, Plus,
-  Download, FileSpreadsheet, FileDown, Printer, ChevronDown, ChevronUp, ZoomIn, ZoomOut, Bed
+  FileSpreadsheet, ZoomIn, ZoomOut
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -15,8 +15,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Slider } from "@/components/ui/slider";
 import { useAppSettings } from "@/contexts/settings-context";
 import { ReportWatermark } from "@/components/report-watermark";
-import { exportPDF } from "@/lib/pdf-export";
 import { exportArabicXlsx } from "@/lib/excel-export";
+import { ReportExportMenu } from "@/components/report-export-menu";
 
 function exportCasesExcel(cases: any[], depts: any[], hospitalName: string, reportTitle: string) {
   const deptMap = new Map(depts.map(d => [d.id, d.departmentType as string]));
@@ -75,7 +75,7 @@ function GroupCasesDialog({ deptIds, groupLabel, open, onClose }: {
     exportWordDoc(html, `cases-${groupLabel}-${now.toISOString().slice(0,10)}.doc`);
   };
 
-  const handleExportPDF = () => {
+  const buildCasesHtml = () => {
     const now = new Date();
     const rows = displayCases.map((c: any, i: number) => `
       <tr>
@@ -84,15 +84,11 @@ function GroupCasesDialog({ deptIds, groupLabel, open, onClose }: {
         <td>${calcStayLabel(c.admissionDate, (c as any).dischargeDate)}</td><td>${getBed(c.departmentId)}</td>
         <td>${translate(c.artificialRespiration, LABELS.ARTIFICIAL_RESPIRATION)}</td><td>${c.mobe ?? "—"}</td>
       </tr>`).join("");
-    exportPDF(`
+    return `
       <div class="header"><h2>${hospital_name}</h2><h3>بيان حالات ${groupLabel}</h3>
       <p>${now.toLocaleDateString("ar-EG")} — عدد الحالات: ${displayCases.length}</p></div>
       <table><thead><tr><th>م</th><th>الاسم</th><th>السن</th><th>التشخيص</th><th>الدخول</th><th>الإقامة</th><th>سرير/محضن</th><th>التنفس</th><th>مود</th></tr></thead>
-      <tbody>${rows}</tbody></table>`,
-      `cases-${groupLabel}-${now.toISOString().slice(0, 10)}.pdf`,
-      logo_base64,
-      watermark_enabled ? logo_base64 : null,
-    );
+      <tbody>${rows}</tbody></table>`;
   };
 
   return (
@@ -106,18 +102,15 @@ function GroupCasesDialog({ deptIds, groupLabel, open, onClose }: {
               <Slider value={fontSize} onValueChange={setFontSize} min={9} max={16} step={1}
                 className="w-28" />
               <ZoomIn className="h-4 w-4 text-muted-foreground" />
-              <Button size="sm" variant="outline" className="gap-1" onClick={() => exportCasesExcel(displayCases, depts ?? [], hospital_name, `بيان حالات ${groupLabel}`)}>
-                <FileSpreadsheet className="h-4 w-4" /> Excel
-              </Button>
-              <Button size="sm" variant="outline" className="gap-1" onClick={handleExportWord}>
-                <Bed className="h-4 w-4" /> Word
-              </Button>
-              <Button size="sm" variant="outline" className="gap-1" onClick={handleExportPDF}>
-                <FileDown className="h-4 w-4" /> PDF
-              </Button>
-              <Button size="sm" variant="outline" className="gap-1" onClick={() => window.print()}>
-                <Printer className="h-4 w-4" /> طباعة
-              </Button>
+              <ReportExportMenu
+                title={`بيان حالات ${groupLabel}`}
+                filenameBase={`cases-${groupLabel}-${new Date().toISOString().slice(0, 10)}`}
+                getHtml={buildCasesHtml}
+                logoBase64={logo_base64}
+                watermarkBase64={watermark_enabled ? logo_base64 : null}
+                onWord={handleExportWord}
+                extraActions={[{ key: "excel", label: "Excel", icon: <FileSpreadsheet className="h-4 w-4 ml-2" />, onClick: () => exportCasesExcel(displayCases, depts ?? [], hospital_name, `بيان حالات ${groupLabel}`) }]}
+              />
             </div>
           </DialogTitle>
         </DialogHeader>
@@ -253,7 +246,7 @@ export default function Dashboard() {
               <Clock className="h-5 w-5 text-yellow-600" />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">قوائم الانتظار</p>
+              <p className="text-xs text-muted-foreground">قسم الطوارئ</p>
               <p className="text-2xl font-bold text-yellow-600">{stats.waitingCases}</p>
             </div>
           </CardContent>

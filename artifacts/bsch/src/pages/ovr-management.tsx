@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { apiGet, apiPatch } from "@/lib/api";
+import { ReportExportMenu } from "@/components/report-export-menu";
 import { toast } from "sonner";
 
 type Ovr = {
@@ -19,6 +20,36 @@ type Ovr = {
 };
 
 const statusLabels: Record<string, string> = { new: "جديد", under_review: "تحت المراجعة", investigating: "تحت التحقيق", corrective_action: "إجراء تصحيحي", verification: "بانتظار التحقق", closed: "مغلق" };
+
+function buildOvrHtml(o: Ovr): string {
+  const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
+  const row = (label: string, value: unknown) => `<tr><th style="width:22%">${label}</th><td>${esc(value) || "—"}</td></tr>`;
+  const section = (label: string, value: unknown) =>
+    value ? `<h3>${label}</h3><p>${esc(value)}</p>` : "";
+  return `<div class="header"><h2>بلاغ OVR — ${esc(o.reportNumber)}</h2><p>الحالة: ${esc(statusLabels[o.status] ?? o.status)}</p></div>
+  <table>
+    ${row("تاريخ الواقعة", String(o.eventDate ?? "").slice(0, 10))}
+    ${row("وقت الواقعة", o.eventTime)}
+    ${row("القسم", o.department)}
+    ${row("المكان", o.location)}
+    ${row("نوع الواقعة", o.eventType)}
+    ${row("اسم المريض", o.patientName)}
+    ${row("رقم الملف", o.fileNumber)}
+    ${row("المبلغ", `${o.reporterName}${o.reporterRole ? ` — ${o.reporterRole}` : ""}`)}
+    ${row("إشراف المستشفى", o.hospitalSupervision)}
+    ${row("المدير الإداري", o.administrativeManager)}
+  </table>
+  ${section("وصف البلاغ", o.description)}
+  ${section("الإجراء الفوري", o.immediateAction)}
+  ${section("ملخص التحقيق", o.investigationSummary)}
+  ${section("السبب الجذري", o.rootCause)}
+  ${section("الإجراء التصحيحي", o.correctiveAction)}
+  ${section("الإجراء الوقائي", o.preventiveAction)}
+  ${section("ملاحظات التحقيق", o.verificationNotes)}
+  ${row("مسؤول الإجراء", o.actionOwner)}
+  ${row("تاريخ الاستحقاق", o.dueDate ? String(o.dueDate).slice(0, 10) : "")}
+  ${row("راجعه", o.reviewedBy)}`;
+}
 
 export default function OvrManagementPage() {
   const [items, setItems] = useState<Ovr[]>([]);
@@ -51,7 +82,7 @@ export default function OvrManagementPage() {
   };
 
   if (selected) return <div className="container mx-auto p-4 max-w-5xl space-y-4" dir="rtl">
-    <div className="flex items-center justify-between"><Button variant="outline" onClick={() => setSelected(null)}><ArrowRight className="ml-2 h-4 w-4" />كل بلاغات OVR</Button><Badge variant={selected.status === "closed" ? "default" : "secondary"}>{statusLabels[selected.status] ?? selected.status}</Badge></div>
+    <div className="flex items-center justify-between"><Button variant="outline" onClick={() => setSelected(null)}><ArrowRight className="ml-2 h-4 w-4" />كل بلاغات OVR</Button><div className="flex items-center gap-2"><ReportExportMenu title={`بلاغ OVR — ${selected.reportNumber}`} filenameBase={`ovr-${selected.reportNumber}`} getHtml={() => buildOvrHtml(selected)} /><Badge variant={selected.status === "closed" ? "default" : "secondary"}>{statusLabels[selected.status] ?? selected.status}</Badge></div></div>
     <Card><CardHeader><CardTitle><ShieldAlert className="inline ml-2 h-5 w-5 text-primary" />{selected.reportNumber} — بيانات OVR فقط</CardTitle></CardHeader><CardContent className="grid gap-4 md:grid-cols-2">
       <div><Label>تاريخ الواقعة</Label><Input value={String(selected.eventDate ?? "").slice(0, 10)} readOnly /></div><div><Label>وقت الواقعة</Label><Input value={selected.eventTime ?? ""} readOnly /></div>
       <div><Label>القسم</Label><Input value={selected.department} readOnly /></div><div><Label>المكان</Label><Input value={selected.location} readOnly /></div><div><Label>نوع الواقعة</Label><Input value={selected.eventType} readOnly /></div><div><Label>الحالة</Label><select className="h-10 w-full rounded-md border bg-background px-3" value={selected.status} onChange={e => set("status", e.target.value)}>{Object.entries(statusLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { AlertTriangle, Plus, Trash2, Printer, Save, Edit, ArrowLeft, FileDown, FileText } from "lucide-react";
+import { AlertTriangle, Plus, Trash2, Save, Edit, ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { formatDateTimeAr } from "@/lib/constants";
 import { ReportWatermark } from "@/components/report-watermark";
 import { useAppSettings, parseIncidentSignatories, type IncidentSignatory } from "@/contexts/settings-context";
-import { exportPDF } from "@/lib/pdf-export";
+import { ReportExportMenu } from "@/components/report-export-menu";
 
 interface IncidentCase {
   id: number;
@@ -418,18 +418,16 @@ export default function IncidentReportPage() {
             </Button>
           )}
           {showPrint && (
-            <Button variant="outline" className="gap-2" onClick={() => window.print()}>
-              <Printer className="h-4 w-4" /> طباعة
-            </Button>
+            <ReportExportMenu
+              title={`تقرير حادث — ${currentReport.incidentType || "بيان حادث"}`}
+              filenameBase={`بيان-حادث-${currentReport.reportDate || "report"}`}
+              getHtml={() => incidentHtml(currentReport, signatories)}
+              logoBase64={logo_base64}
+              watermarkBase64={watermark_enabled ? logo_base64 : null}
+              onPrint={() => window.print()}
+              onWord={() => downloadIncidentWord(currentReport, signatories)}
+            />
           )}
-          {showPrint && <>
-            <Button variant="outline" className="gap-2" onClick={() => exportPDF(incidentHtml(currentReport, signatories), `بيان حادث ${currentReport.reportDate}`, logo_base64, watermark_enabled ? logo_base64 : null)}>
-              <FileDown className="h-4 w-4" /> PDF
-            </Button>
-            <Button variant="outline" className="gap-2" onClick={() => downloadIncidentWord(currentReport, signatories)}>
-              <FileText className="h-4 w-4" /> Word قابل للتعديل
-            </Button>
-          </>}
         </div>
       </div>
 

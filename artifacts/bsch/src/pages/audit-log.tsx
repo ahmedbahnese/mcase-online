@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { apiDelete, apiGet } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { formatDateTimeAr } from "@/lib/constants";
+import { LABELS, formatDateTimeAr } from "@/lib/constants";
 import { ReportWatermark } from "@/components/report-watermark";
 import { useAppSettings } from "@/contexts/settings-context";
 
@@ -31,7 +31,7 @@ const actionColors: Record<string, string> = {
   "تعديل حالة": "bg-blue-500/20 text-blue-700",
   "حذف حالة": "bg-red-500/20 text-red-700",
   "تسجيل خروج": "bg-orange-500/20 text-orange-700",
-  "إضافة لقائمة الانتظار": "bg-yellow-500/20 text-yellow-700",
+  "إضافة لقسم الطوارئ": "bg-yellow-500/20 text-yellow-700",
   "تم الدخول": "bg-green-500/20 text-green-700",
 };
 
@@ -55,13 +55,26 @@ const DETAIL_LABELS: Record<string, string> = {
   to: "إلى",
 };
 
+/** Enum values stored in `details` → their Arabic labels. */
+const DETAIL_VALUE_LABELS: Record<string, Record<string, string>> = {
+  status: LABELS.STATUS,
+  dischargeReason: LABELS.DISCHARGE_REASON,
+  caseType: LABELS.CARE_TYPES,
+  careType: LABELS.CARE_TYPES,
+  artificialRespiration: LABELS.ARTIFICIAL_RESPIRATION,
+  section: LABELS.WAITING_SECTION,
+};
+
 function formatDetails(details: string | null): string {
   if (!details) return "—";
   try {
     const obj: unknown = JSON.parse(details);
     if (obj && typeof obj === "object" && !Array.isArray(obj)) {
       return Object.entries(obj as Record<string, unknown>)
-        .map(([k, v]) => `${DETAIL_LABELS[k] ?? k}: ${v === null || v === undefined || v === "" ? "—" : String(v)}`)
+        .map(([k, v]) => {
+          const value = v === null || v === undefined || v === "" ? "—" : (DETAIL_VALUE_LABELS[k]?.[String(v)] ?? String(v));
+          return `${DETAIL_LABELS[k] ?? k}: ${value}`;
+        })
         .join(" • ");
     }
   } catch { /* not JSON — fall through to the raw text */ }

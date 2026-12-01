@@ -3,9 +3,8 @@ import { format } from "date-fns";
 import {
   useGetCases, useGetDepartments, useGetWaitingCases, useUpdateCase,
 } from "@workspace/api-client-react";
-import { Printer, ZoomIn, ZoomOut, FileSpreadsheet, FileText, FileDown, Save } from "lucide-react";
-import { exportWordDoc } from "@/lib/word-export";
-import { exportPDF, exportPDFDirect } from "@/lib/pdf-export";
+import { ZoomIn, ZoomOut, FileSpreadsheet } from "lucide-react";
+import { ReportExportMenu } from "@/components/report-export-menu";
 import { useAppSettings } from "@/contexts/settings-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -311,7 +310,7 @@ export default function PrintReports() {
         <td style="text-align:center">${i+1}</td><td>${c.patientName}</td><td>${c.age ?? "—"}</td>
         <td>${c.diagnosis ?? "—"}</td><td>${translate(c.artificialRespiration, LABELS.ARTIFICIAL_RESPIRATION)}</td>
         <td>${translate(c.careType, LABELS.CARE_TYPES)}</td></tr>`).join("");
-      html += `<h4>سيرفو — قائمة الانتظار (${waitingServo!.length} حالة)</h4>
+      html += `<h4>سيرفو — قسم الطوارئ (${waitingServo!.length} حالة)</h4>
         <table border="1"><tr style="background:#d9e1f2"><th>م</th><th>الاسم</th><th>السن</th><th>التشخيص</th><th>التنفس</th><th>نوع الرعاية</th></tr>${wrows}</table>`;
     }
     if (includeReception && (waitingReception?.length ?? 0) > 0) {
@@ -319,18 +318,13 @@ export default function PrintReports() {
         <td style="text-align:center">${i+1}</td><td>${c.patientName}</td><td>${c.age ?? "—"}</td>
         <td>${c.diagnosis ?? "—"}</td><td>${translate(c.artificialRespiration, LABELS.ARTIFICIAL_RESPIRATION)}</td>
         <td>${translate(c.careType, LABELS.CARE_TYPES)}</td></tr>`).join("");
-      html += `<h4>استقبال — قائمة الانتظار (${waitingReception!.length} حالة)</h4>
+      html += `<h4>استقبال — قسم الطوارئ (${waitingReception!.length} حالة)</h4>
         <table border="1"><tr style="background:#d9e1f2"><th>م</th><th>الاسم</th><th>السن</th><th>التشخيص</th><th>التنفس</th><th>نوع الرعاية</th></tr>${wrows}</table>`;
     }
     return html;
   };
 
   const hasContent = selectedDeptIds.size > 0 || ((includeServo && (waitingServo?.length ?? 0) > 0) || (includeReception && (waitingReception?.length ?? 0) > 0));
-
-  const handleExportPDF = () => exportPDF(buildReportHtml(), `daily-report-${reportDate}.pdf`, logo_base64, watermark_enabled ? logo_base64 : null);
-  const handleSavePDFDirect = () => void exportPDFDirect(buildReportHtml(), `daily-report-${reportDate}.pdf`, logo_base64, watermark_enabled ? logo_base64 : null);
-
-  const handleExportWord = () => exportWordDoc(buildReportHtml(), `daily-report-${reportDate}.doc`);
 
   return (
     <ReportWatermark enabled={watermark_enabled} logo={logo_base64} className="space-y-4">
@@ -343,22 +337,16 @@ export default function PrintReports() {
             <p className="text-muted-foreground text-sm">بيان الحالات — اختر الأقسام ثم اطبع أو صدّر</p>
           </div>
           <div className="flex gap-2 flex-wrap">
-            <Button variant="outline" className="gap-2" disabled={!hasContent}
-              onClick={() => exportExcel(filteredCases, depts, selectedDeptIds, reportDate, reportTime, reportAmPm, waitingServo, waitingReception, includeServo, includeReception, hospital_name)}>
-              <FileSpreadsheet className="h-4 w-4" /> Excel
-            </Button>
-            <Button variant="outline" className="gap-2" disabled={!hasContent} onClick={handleExportWord}>
-              <FileText className="h-4 w-4" /> Word
-            </Button>
-            <Button variant="outline" className="gap-2" disabled={!hasContent} onClick={handleExportPDF}>
-              <FileDown className="h-4 w-4" /> عرض PDF
-            </Button>
-            <Button variant="outline" className="gap-2" disabled={!hasContent} onClick={handleSavePDFDirect} title="تنزيل PDF مباشرة بدون فتح المعاينة">
-              <Save className="h-4 w-4" /> حفظ PDF
-            </Button>
-            <Button className="gap-2" disabled={!hasContent} onClick={handlePrint}>
-              <Printer className="h-4 w-4" /> طباعة
-            </Button>
+            <ReportExportMenu
+              title={`التقرير اليومي — ${formatted}`}
+              filenameBase={`daily-report-${reportDate}`}
+              getHtml={buildReportHtml}
+              logoBase64={logo_base64}
+              watermarkBase64={watermark_enabled ? logo_base64 : null}
+              disabled={!hasContent}
+              onPrint={handlePrint}
+              extraActions={[{ key: "excel", label: "Excel", icon: <FileSpreadsheet className="h-4 w-4 ml-2" />, onClick: () => exportExcel(filteredCases, depts, selectedDeptIds, reportDate, reportTime, reportAmPm, waitingServo, waitingReception, includeServo, includeReception, hospital_name) }]}
+            />
           </div>
         </div>
 
@@ -459,7 +447,7 @@ export default function PrintReports() {
         <Card>
           <CardHeader className="pb-2 pt-4">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-base">قوائم الانتظار في التقرير</CardTitle>
+              <CardTitle className="text-base">قسم الطوارئ في التقرير</CardTitle>
               <span className="text-xs text-muted-foreground">اختياري — تضمين في الطباعة</span>
             </div>
           </CardHeader>
@@ -546,7 +534,7 @@ export default function PrintReports() {
           {/* Waiting Lists */}
           {((includeServo && (waitingServo?.length ?? 0) > 0) || (includeReception && (waitingReception?.length ?? 0) > 0)) && (
             <div className="mt-4 border-t-2 border-black pt-3">
-              <h4 className="font-bold text-sm mb-2">قوائم الانتظار</h4>
+              <h4 className="font-bold text-sm mb-2">قسم الطوارئ</h4>
               {includeServo && (waitingServo?.length ?? 0) > 0 && (
                 <div className="mb-3">
                   <p className="font-semibold mb-1">طوارئ — {waitingServo!.length} حالة</p>

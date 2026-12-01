@@ -121,7 +121,7 @@ const ACCESS_ACTIVE_CLASS: Record<string, string> = {
 const ALL_USER_PAGES = [
   { href: "/dashboard",             label: "لوحة التحكم" },
   { href: "/add-case",              label: "إضافة حالة" },
-  { href: "/waiting-cases",         label: "قوائم الانتظار" },
+  { href: "/waiting-cases",         label: "قسم الطوارئ" },
   { href: "/outpatient-clinics",    label: "العيادات الخارجية" },
   { href: "/outpatient-reports",    label: "تقارير حجوزات العيادات" },
   { href: "/hospital-site",         label: "موقع المستشفى والخدمات" },
@@ -549,7 +549,7 @@ export default function SettingsPage() {
       </Card>
 
       <Card className="border-primary/20">
-          <CardHeader className="pb-3"><CardTitle className="text-base">تكامل تقييمات الانتظار مع WhatsApp وTelegram</CardTitle><CardDescription className="text-xs">يمكن الإرسال يدويًا من قائمة الانتظار أو تلقائيًا عند إضافة حالة جديدة. أدخل الرموز السرية مرة واحدة ولا تُعرض بعد الحفظ.</CardDescription></CardHeader>
+          <CardHeader className="pb-3"><CardTitle className="text-base">تكامل تقييمات قسم الطوارئ مع WhatsApp وTelegram</CardTitle><CardDescription className="text-xs">يمكن الإرسال يدويًا من قسم الطوارئ أو تلقائيًا عند إضافة حالة جديدة. أدخل الرموز السرية مرة واحدة ولا تُعرض بعد الحفظ.</CardDescription></CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={whatsappEnabled} onCheckedChange={v => setWhatsappEnabled(!!v)} /> تفعيل WhatsApp الرسمي</label>
@@ -562,7 +562,7 @@ export default function SettingsPage() {
             <div><Label>Telegram Bot Token</Label><Input type="password" dir="ltr" value={telegramBotToken} onChange={e => setTelegramBotToken(e.target.value)} placeholder="يُحفظ ولا يُعرض مرة أخرى" /></div>
             <div><Label>Telegram Webhook Secret</Label><Input type="password" dir="ltr" value={telegramWebhookSecret} onChange={e => setTelegramWebhookSecret(e.target.value)} /></div>
           </div>
-          <label className="flex items-center gap-2 rounded-md border bg-muted/20 p-3 text-sm"><Checkbox checked={assessmentAutoSend} onCheckedChange={v => setAssessmentAutoSend(!!v)} /> إرسال تقييم الحالة تلقائيًا إلى المجموعات عند إضافتها لقائمة الانتظار</label>
+          <label className="flex items-center gap-2 rounded-md border bg-muted/20 p-3 text-sm"><Checkbox checked={assessmentAutoSend} onCheckedChange={v => setAssessmentAutoSend(!!v)} /> إرسال تقييم الحالة تلقائيًا إلى المجموعات عند إضافتها لقسم الطوارئ</label>
           <div><Label>نص التقييم (اختياري)</Label><Textarea rows={7} value={assessmentTemplate} onChange={e => setAssessmentTemplate(e.target.value)} placeholder="استخدم المتغيرات: {{hospitalName}} {{patientName}} {{age}} {{address}} {{diagnosis}} {{transferSource}} {{phone}} {{nationalId}} {{careType}}" /></div>
           <Button disabled={loading} onClick={async () => { await saveSetting("whatsapp_enabled", String(whatsappEnabled)); await saveSetting("whatsapp_phone_number_id", whatsappPhoneId); await saveSetting("whatsapp_group_id", whatsappGroupId); await saveSetting("telegram_enabled", String(telegramEnabled)); await saveSetting("telegram_chat_id", telegramChatId); await saveSetting("assessment_auto_send", String(assessmentAutoSend)); await saveSetting("ai_assessment_template", assessmentTemplate); if (whatsappAccessToken) await saveSetting("whatsapp_access_token", whatsappAccessToken); if (whatsappVerifyToken) await saveSetting("whatsapp_verify_token", whatsappVerifyToken); if (telegramBotToken) await saveSetting("telegram_bot_token", telegramBotToken); if (telegramWebhookSecret) await saveSetting("telegram_webhook_secret", telegramWebhookSecret); setWhatsappAccessToken(""); setWhatsappVerifyToken(""); setTelegramBotToken(""); setTelegramWebhookSecret(""); }}><Save className="h-4 w-4 ml-1" /> حفظ إعدادات الرسائل</Button>
           <details className="rounded-md border p-3 text-xs"><summary className="cursor-pointer font-medium">خطوات الربط السريعة</summary><ol className="mt-2 list-decimal space-y-1 pr-5 text-muted-foreground"><li>شغّل عنوان HTTPS للنظام من جهاز المستشفى.</li><li>في Meta ضع Webhook URL على <code>/api/webhooks/whatsapp</code> واستخدم Verify Token المحفوظ هنا.</li><li>أنشئ Telegram Bot من BotFather، ضع Bot Token هنا، ثم استدعِ setWebhook إلى <code>/api/webhooks/telegram</code>.</li><li>أرسل رسالة اختبار ثم احفظ Group ID / Chat ID في الحقول أعلاه.</li></ol></details>

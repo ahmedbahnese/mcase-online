@@ -57,7 +57,7 @@ router.post("/waiting-cases", requirePageAccess("/waiting-cases", "edit"), async
   const duplicateWaiting = existingWaiting.find(c => c.patientName.trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedName);
   const duplicateCase = existingCases.find(c => c.patientName.trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedName);
   if (duplicateWaiting || duplicateCase) {
-    const location = duplicateWaiting ? `قائمة الانتظار — ${duplicateWaiting.section === "servo" ? "السيرفو" : "الاستقبال"}` : (() => "أحد الأقسام")();
+    const location = duplicateWaiting ? `قسم الطوارئ — ${duplicateWaiting.section === "servo" ? "السيرفو" : "الاستقبال"}` : (() => "أحد الأقسام")();
     let departmentName = location;
     if (duplicateCase) {
       const [department] = await db.select({ name: departmentsTable.name }).from(departmentsTable).where(eq(departmentsTable.id, duplicateCase.departmentId));
@@ -90,7 +90,7 @@ router.post("/waiting-cases", requirePageAccess("/waiting-cases", "edit"), async
 
   const [newCase] = await db.select().from(waitingCasesTable).where(eq(waitingCasesTable.id, newCaseId));
 
-  await logAction("إضافة لقائمة الانتظار", "waiting_case", newCase.id, newCase.patientName, `القسم: ${newCase.section}`, getCurrentUserName(req.headers.cookie));
+  await logAction("إضافة لقسم الطوارئ", "waiting_case", newCase.id, newCase.patientName, `القسم: ${newCase.section}`, getCurrentUserName(req.headers.cookie));
 
   const autoSend = await db.select({ value: settingsTable.value }).from(settingsTable).where(eq(settingsTable.key, "assessment_auto_send")).limit(1);
   if (autoSend[0]?.value === "true") void sendAssessmentToConfiguredChannels(newCase).catch(() => undefined);
@@ -133,7 +133,7 @@ router.patch("/waiting-cases/:id", requirePageAccess("/waiting-cases", "edit"), 
     const names = await db.select({ id: waitingCasesTable.id, patientName: waitingCasesTable.patientName, section: waitingCasesTable.section }).from(waitingCasesTable);
     const duplicate = names.find(c => c.id !== params.data.id && c.patientName.trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedName);
     if (duplicate) {
-      res.status(409).json({ error: `يوجد حالة بنفس الاسم: ${duplicate.patientName} — مكانها: قائمة الانتظار (${duplicate.section === "servo" ? "السيرفو" : "الاستقبال"})` });
+      res.status(409).json({ error: `يوجد حالة بنفس الاسم: ${duplicate.patientName} — مكانها: قسم الطوارئ (${duplicate.section === "servo" ? "السيرفو" : "الاستقبال"})` });
       return;
     }
   }

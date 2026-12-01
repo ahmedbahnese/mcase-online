@@ -91,7 +91,7 @@ const NAV_GROUPS = [
     items: [
       { name: "لوحة التحكم", href: "/dashboard", icon: Activity },
       { name: "إضافة حالة", href: "/add-case", icon: ListPlus },
-      { name: "قوائم الانتظار", href: "/waiting-cases", icon: Users },
+      { name: "قسم الطوارئ", href: "/waiting-cases", icon: Users },
       { name: "العيادات الخارجية", href: "/outpatient-clinics", icon: Hospital },
       { name: "تقارير الحجوزات", href: "/outpatient-reports", icon: ClipboardList },
       { name: "موقع المستشفى والخدمات", href: "/hospital-site", icon: Globe2 },

@@ -136,7 +136,7 @@ export default function Backup() {
           <Button variant="outline" className="gap-2" onClick={() => importRef.current?.click()}>
             <Upload className="h-4 w-4" /> استيراد ملف نسخة
           </Button>
-          <p className="text-xs text-destructive mt-2">الاستعادة تستبدل بيانات الحالات وقائمة الانتظار بعد تأكيد واضح.</p>
+          <p className="text-xs text-destructive mt-2">الاستعادة تستبدل بيانات الحالات وقسم الطوارئ بعد تأكيد واضح.</p>
         </CardContent>
       </Card>
 
@@ -182,7 +182,7 @@ export default function Backup() {
                           </Button>
                         }
                         title="استعادة النسخة واستبدال البيانات"
-                        description={`سيتم حذف الحالات وقائمة الانتظار الحالية ثم استعادة "${b.backupName}". هذا الإجراء لا يمكن التراجع عنه. هل تريد المتابعة؟`}
+                        description={`سيتم حذف الحالات وقسم الطوارئ الحالية ثم استعادة "${b.backupName}". هذا الإجراء لا يمكن التراجع عنه. هل تريد المتابعة؟`}
                         confirmLabel="نعم، استبدال البيانات"
                         onConfirm={() => handleRestore(b.id)}
                       />

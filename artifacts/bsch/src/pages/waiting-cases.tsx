@@ -7,9 +7,9 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Users, Clock, CheckCircle2, XCircle, Trash2, Plus, Printer,
-  ChevronDown, ChevronUp, FileText, Edit2, FileSpreadsheet, FileDown,
-  LogOut, BookOpen, Send
+  Users, Clock, CheckCircle2, XCircle, Trash2, Plus,
+  ChevronDown, ChevronUp, FileText, Edit2, FileSpreadsheet,
+  LogOut, BookOpen, Send, MessageCircle
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -24,8 +24,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LABELS, translate, formatDateAr } from "@/lib/constants";
-import { exportWordDoc } from "@/lib/word-export";
-import { exportPDF } from "@/lib/pdf-export";
+import { ReportExportMenu } from "@/components/report-export-menu";
+import { shareTextOnWhatsApp } from "@/lib/report-export";
 import { exportArabicXlsx } from "@/lib/excel-export";
 import { useAppSettings } from "@/contexts/settings-context";
 import { ReportWatermark } from "@/components/report-watermark";
@@ -78,7 +78,7 @@ function buildWaitingHtml(cases: any[], title: string, hospitalName: string): st
   return `
     <div class="header">
       <h2>${hospitalName}</h2>
-      <h3>قائمة الانتظار — ${title}</h3>
+      <h3>قسم الطوارئ — ${title}</h3>
       <p>${dateStr} — عدد الحالات: ${cases.length}</p>
     </div>
     <table border="1">
@@ -90,11 +90,31 @@ function buildWaitingHtml(cases: any[], title: string, hospitalName: string): st
     </table>`;
 }
 
+/** نص واتساب لحالة تحت التقييم في قسم الطوارئ — يُرسل لرقم الأهل إن وُجد. */
+function buildEmergencyWhatsappText(c: any): string {
+  const v = (x: unknown, empty = "--") => {
+    const s = String(x ?? "").trim();
+    return s === "" ? empty : s;
+  };
+  return [
+    "**حالة تحت التقييم بمستشفي الاطفال التخصصي بدمسنا **",
+    `الاسم * ${v(c.patientName)}`,
+    `السن * ${v(c.age)}`,
+    `العنوان * ${v(c.address)}`,
+    `التشخيص * ${v(c.diagnosis, "---")}`,
+    "جهة التحويل عن طريق الاهل",
+    `رقم الاهل * ${v(c.parentPhone)}`,
+    `رقم قومي * ${v(c.nationalId)}`,
+    `عرض * ${v(c.notes, "---")}`,
+    "في انتظار تقييم الأطباء وسنوافيكم ولسيادتكم جزيل الشكر",
+  ].join("\n");
+}
+
 function exportWaitingExcel(cases: any[], title: string, hospitalName: string): void {
   exportArabicXlsx({
     filename: `قائمة-الانتظار-${title}-${new Date().toISOString().slice(0, 10)}.xlsx`,
     hospitalName,
-    reportTitle: `قائمة الانتظار — ${title}`,
+    reportTitle: `قسم الطوارئ — ${title}`,
     columns: ["م", "الاسم", "السن", "التشخيص", "نوع الرعاية", "التنفس", "غرفة مركزية", "الهاتف"],
     rows: cases.map((c, i) => [
       i + 1, c.patientName, c.age ?? "", c.diagnosis ?? "",
@@ -129,7 +149,7 @@ function AddForm({ section, onSuccess }: { section: Section; onSuccess: () => vo
     }
     create.mutate({ data: data as any }, {
       onSuccess: () => {
-        toast.success("تمت الإضافة لقائمة الانتظار");
+        toast.success("تمت الإضافة لقسم الطوارئ");
         setForm({ ...EMPTY_FORM });
         setReportFile(null);
         setOpen(false);
@@ -675,6 +695,7 @@ function CasesTable({ cases, printCases, onAction, onDelete, isLoading, selected
                       onClick={() => onAction(c)}>
                       <Edit2 className="h-3 w-3" /> تعديل / إجراء
                     </Button>
+                    <Button size="sm" variant="outline" className="h-7 w-7 p-0 text-green-600 hover:bg-green-50 dark:hover:bg-green-950" title="مشاركة واتساب" onClick={e => { e.stopPropagation(); shareTextOnWhatsApp(c.parentPhone, buildEmergencyWhatsappText(c)); }}><MessageCircle className="h-3.5 w-3.5" /></Button>
                     <Button size="sm" variant="outline" className="h-7 w-7 p-0" title="إرسال التقييم للمجموعتين" onClick={async e => { e.stopPropagation(); try { await apiPost(`/api/waiting-cases/${c.id}/assessment/send`, {}); toast.success("تم إرسال التقييم إلى القنوات المفعلة"); } catch (error: any) { toast.error(error.message || "فشل إرسال التقييم"); } }}><Send className="h-3.5 w-3.5" /></Button>
                     {isFounder && <ConfirmDialog
                       trigger={
@@ -682,7 +703,7 @@ function CasesTable({ cases, printCases, onAction, onDelete, isLoading, selected
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       }
-                      title="حذف من قائمة الانتظار"
+                      title="حذف من قسم الطوارئ"
                       description={`هل أنت متأكد من حذف "${c.patientName}"؟`}
                       confirmLabel="حذف"
                       onConfirm={() => onDelete(c)}
@@ -756,15 +777,7 @@ export default function WaitingCases() {
 
   const handlePrint = () => window.print();
 
-  const handleExportWord = () => {
-    const html = buildWaitingHtml(exportCases, exportTitle, hospital_name);
-    exportWordDoc(html, `waiting-${section}-${new Date().toISOString().slice(0,10)}.doc`);
-  };
-
-  const handleExportPDF = () => {
-    const html = buildWaitingHtml(exportCases, exportTitle, hospital_name);
-    exportPDF(html, `waiting-${section}-${new Date().toISOString().slice(0,10)}.pdf`, logo_base64, watermark_enabled ? logo_base64 : null);
-  };
+  const buildWaitingHtmlForExport = () => buildWaitingHtml(exportCases, exportTitle, hospital_name);
 
   const handleExportExcel = () => {
     exportWaitingExcel(exportCases, exportTitle, hospital_name);
@@ -777,25 +790,22 @@ export default function WaitingCases() {
     <ReportWatermark enabled={watermark_enabled} logo={logo_base64} className="space-y-4">
       <div className="flex items-center justify-between no-print flex-wrap gap-2">
         <div>
-          <h1 className="text-2xl font-bold">قوائم الانتظار</h1>
+          <h1 className="text-2xl font-bold">قسم الطوارئ</h1>
           <p className="text-muted-foreground text-sm">إدارة حالات الانتظار — قسم الاستقبال وسيرفو</p>
         </div>
         <div className="flex gap-2 flex-wrap items-center">
           {selectedCases.length > 0 && (
             <Badge variant="secondary" className="text-xs px-2 py-1">{selectedCases.length} محدد</Badge>
           )}
-          <Button variant="outline" size="sm" className="gap-1" onClick={handleExportExcel}>
-            <FileSpreadsheet className="h-4 w-4" /> {selectedCases.length > 0 ? `Excel (${selectedCases.length})` : "Excel"}
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={handleExportWord}>
-            <FileText className="h-4 w-4" /> {selectedCases.length > 0 ? `Word (${selectedCases.length})` : "Word"}
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={handleExportPDF}>
-            <FileDown className="h-4 w-4" /> {selectedCases.length > 0 ? `PDF (${selectedCases.length})` : "PDF"}
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={handlePrint}>
-            <Printer className="h-4 w-4" /> {selectedCases.length > 0 ? `طباعة (${selectedCases.length})` : "طباعة"}
-          </Button>
+          <ReportExportMenu
+            title={`قسم الطوارئ — ${exportTitle}`}
+            filenameBase={`waiting-${section}-${new Date().toISOString().slice(0, 10)}`}
+            getHtml={buildWaitingHtmlForExport}
+            logoBase64={logo_base64}
+            watermarkBase64={watermark_enabled ? logo_base64 : null}
+            onPrint={handlePrint}
+            extraActions={[{ key: "excel", label: selectedCases.length > 0 ? `Excel (${selectedCases.length})` : "Excel", icon: <FileSpreadsheet className="h-4 w-4 ml-2" />, onClick: handleExportExcel }]}
+          />
         </div>
       </div>
 

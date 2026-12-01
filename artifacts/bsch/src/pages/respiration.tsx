@@ -1,9 +1,8 @@
 import { useState, useCallback, useEffect } from "react";
 import { useGetDepartments, useUpdateCase } from "@workspace/api-client-react";
 import { Link } from "wouter";
-import { Wind, ArrowLeft, Activity, Printer, FileSpreadsheet, ZoomIn, ZoomOut, FileText, FileDown } from "lucide-react";
-import { exportWordDoc } from "@/lib/word-export";
-import { exportPDF, exportPDFDirect } from "@/lib/pdf-export";
+import { Wind, ArrowLeft, Activity, FileSpreadsheet, ZoomIn, ZoomOut } from "lucide-react";
+import { ReportExportMenu } from "@/components/report-export-menu";
 import { useAppSettings } from "@/contexts/settings-context";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +11,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Slider } from "@/components/ui/slider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
 import { LABELS, translate, formatDateAr, toInputDate } from "@/lib/constants";
 import { toast } from "sonner";
 import { apiGet } from "@/lib/api";
@@ -134,7 +132,7 @@ function InlineModeCell({ caseId, value, onSaved }: {
   );
 }
 
-function exportWord(cases: Case[], depts: {id:number;name:string}[]) {
+function buildRespirationHtml(cases: Case[], depts: {id:number;name:string}[]): string {
   const deptMap = new Map(depts.map((d) => [d.id, d.name]));
   const fa = (v: unknown) => formatDateAr((v as string) ?? null);
   const now = new Date();
@@ -166,7 +164,7 @@ function exportWord(cases: Case[], depts: {id:number;name:string}[]) {
       </tr>
       ${rows}
     </table>`;
-  exportWordDoc(html, `respiration-${now.toISOString().slice(0,10)}.doc`);
+  return html;
 }
 
 function exportExcel(cases: Case[], depts: any[]) {
@@ -266,46 +264,15 @@ export default function RespirationList() {
         </div>
         {logo_base64 && <img src={logo_base64} alt="شعار المستشفى" className="h-10 w-28 object-contain shrink-0 mr-auto" />}
         <div className="flex gap-2 flex-wrap no-print">
-          <Button variant="outline" size="sm" className="gap-1" onClick={() => exportExcel(cases, depts)}>
-            <FileSpreadsheet className="h-4 w-4" /> Excel
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={() => exportWord(cases, depts)}>
-            <FileText className="h-4 w-4" /> Word
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={() => {
-            const deptMap = new Map(depts.map((d: any) => [d.id, d.name]));
-            const fa = (v: unknown) => formatDateAr((v as string) ?? null);
-            const rows = cases.map((c: any, i: number) => `
-              <tr>
-                <td style="text-align:center">${i+1}</td>
-                <td><strong>${c.patientName}</strong></td>
-                <td>${c.age ?? "—"}</td>
-                <td>${c.diagnosis ?? "—"}</td>
-                <td>${fa(c.admissionDate)}</td>
-                <td>${fa(c.ventilationStartDate)}</td>
-                <td>${translate(c.artificialRespiration ?? "no", LABELS.ARTIFICIAL_RESPIRATION)}</td>
-                <td>${deptMap.get(c.departmentId) ?? "—"}</td>
-              </tr>`).join("");
-            const html = `
-              <div class="header">
-                <h2>${hospital_name}</h2>
-                <h3>بيان حالات التنفس الصناعي</h3>
-                <p>${dateStr} — إجمالي: ${cases.length} حالة</p>
-              </div>
-              <table border="1">
-                <tr style="background:#d9e1f2">
-                  <th>م</th><th>الاسم</th><th>السن</th><th>التشخيص</th>
-                  <th>تاريخ الدخول</th><th>ت. التنفس</th><th>Mode</th><th>القسم</th>
-                </tr>
-                ${rows}
-              </table>`;
-            void exportPDFDirect(html, `respiration-${new Date().toISOString().slice(0,10)}.pdf`, logo_base64, watermark_enabled ? logo_base64 : null);
-          }}>
-            <FileDown className="h-4 w-4" /> PDF
-          </Button>
-          <Button size="sm" className="gap-1" onClick={() => window.print()}>
-            <Printer className="h-4 w-4" /> طباعة
-          </Button>
+          <ReportExportMenu
+            title="بيان حالات التنفس الصناعي"
+            filenameBase={`respiration-${new Date().toISOString().slice(0, 10)}`}
+            getHtml={() => buildRespirationHtml(cases, depts)}
+            logoBase64={logo_base64}
+            watermarkBase64={watermark_enabled ? logo_base64 : null}
+            onPrint={() => window.print()}
+            extraActions={[{ key: "excel", label: "Excel", icon: <FileSpreadsheet className="h-4 w-4 ml-2" />, onClick: () => exportExcel(cases, depts) }]}
+          />
         </div>
       </div>
 

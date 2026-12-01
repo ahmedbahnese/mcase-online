@@ -1,8 +1,7 @@
 import { useState, useCallback } from "react";
 import { useGetDepartments, useGetCases, useGetWaitingCases } from "@workspace/api-client-react";
-import { Printer, FileSpreadsheet, ZoomIn, ZoomOut, FileText, FileDown } from "lucide-react";
-import { exportPDF, exportPDFDirect } from "@/lib/pdf-export";
-import { exportWordDoc } from "@/lib/word-export";
+import { FileSpreadsheet, ZoomIn, ZoomOut } from "lucide-react";
+import { ReportExportMenu } from "@/components/report-export-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -130,7 +129,7 @@ function ShiftTable({ shift, shiftIndex, activeShift, data, onChange, fontSize, 
   );
 }
 
-function exportWord(shifts: ShiftData[], activeShift: ShiftIdx, hospitalName: string, reportDate: string, dayName: string, supervisor: string, waitingServo: any[], waitingReception: any[], includeServo: boolean, includeReception: boolean) {
+function buildOccupancyHtml(shifts: ShiftData[], activeShift: ShiftIdx, hospitalName: string, reportDate: string, dayName: string, supervisor: string, waitingServo: any[], waitingReception: any[], includeServo: boolean, includeReception: boolean): string {
   let html = `
     <div class="header">
       <p>مديرية الصحة بالبحيرة</p>
@@ -166,7 +165,7 @@ function exportWord(shifts: ShiftData[], activeShift: ShiftIdx, hospitalName: st
     html += '</table><br/>';
   });
   if (supervisor) html += `<p style="margin-top:20pt"><strong>الإشراف:</strong> ${supervisor}</p>`;
-  exportWordDoc(html, `occupancy-${reportDate}.doc`);
+  return html;
 }
 
 function exportExcel(shifts: ShiftData[], activeShift: ShiftIdx, hospitalName: string, reportDate: string, dayName: string, supervisor: string) {
@@ -271,21 +270,15 @@ export default function OccupancyReport() {
             <p className="text-sm text-muted-foreground">بيان الخدمة الطارئة — 3 فترات</p>
           </div>
           <div className="flex gap-2 flex-wrap">
-            <Button variant="outline" size="sm" className="gap-1" onClick={() => exportExcel(shifts, activeShift, hospital_name, formatted, dayName, supervisor)}>
-              <FileSpreadsheet className="h-4 w-4" /> Excel
-            </Button>
-            <Button variant="outline" size="sm" className="gap-1" onClick={() => exportWord(shifts, activeShift, hospital_name, formatted, dayName, supervisor, waitingServo ?? [], waitingReception ?? [], includeServo, includeReception)}>
-              <FileText className="h-4 w-4" /> Word
-            </Button>
-            <Button variant="outline" size="sm" className="gap-1" onClick={() => {
-              const el = document.getElementById("occupancy-print-content");
-              if (el) void exportPDFDirect(el.innerHTML, `occupancy-${reportDate}.pdf`, logo_base64, watermark_enabled ? logo_base64 : null);
-            }}>
-              <FileDown className="h-4 w-4" /> PDF
-            </Button>
-            <Button size="sm" className="gap-1" onClick={() => window.print()}>
-              <Printer className="h-4 w-4" /> طباعة
-            </Button>
+            <ReportExportMenu
+              title={`بيان الإشغال — ${dayName} ${formatted}`}
+              filenameBase={`occupancy-${reportDate}`}
+              getHtml={() => buildOccupancyHtml(shifts, activeShift, hospital_name, formatted, dayName, supervisor, waitingServo ?? [], waitingReception ?? [], includeServo, includeReception)}
+              logoBase64={logo_base64}
+              watermarkBase64={watermark_enabled ? logo_base64 : null}
+              onPrint={() => window.print()}
+              extraActions={[{ key: "excel", label: "Excel", icon: <FileSpreadsheet className="h-4 w-4 ml-2" />, onClick: () => exportExcel(shifts, activeShift, hospital_name, formatted, dayName, supervisor) }]}
+            />
           </div>
         </div>
 
@@ -325,7 +318,7 @@ export default function OccupancyReport() {
 
           {/* Waiting cases */}
           <Card>
-            <CardHeader className="pb-1 pt-3"><CardTitle className="text-xs">إضافة قوائم الانتظار للبيان</CardTitle></CardHeader>
+            <CardHeader className="pb-1 pt-3"><CardTitle className="text-xs">إضافة قسم الطوارئ للبيان</CardTitle></CardHeader>
             <CardContent className="pb-3 space-y-3">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
