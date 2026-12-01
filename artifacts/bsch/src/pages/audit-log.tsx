@@ -36,9 +36,11 @@ const actionColors: Record<string, string> = {
 };
 
 /** Audit-log `details` is stored as a JSON string — render it as readable
- *  "label: value" pairs instead of raw JSON. Non-JSON text passes through. */
+ *  "label: value" pairs instead of raw JSON. Non-JSON text gets its enum
+ *  tokens translated too (e.g. "القسم: reception" → "القسم: استقبال"). */
 const DETAIL_LABELS: Record<string, string> = {
   patientName: "الاسم",
+  name: "الاسم",
   departmentId: "القسم",
   departmentName: "القسم",
   diagnosis: "التشخيص",
@@ -47,7 +49,53 @@ const DETAIL_LABELS: Record<string, string> = {
   incidentType: "نوع الحادث",
   incidentLocation: "المكان",
   reportDate: "التاريخ",
+  reportNumber: "رقم البلاغ",
+  eventType: "نوع الواقعة",
+  location: "المكان",
+  reporterName: "المُبلِّغ",
+  description: "الوصف",
+  immediateAction: "الإجراء الفوري",
+  investigationSummary: "ملخص التحقيق",
+  rootCause: "السبب الجذري",
+  correctiveAction: "الإجراء التصحيحي",
+  preventiveAction: "الإجراء الوقائي",
+  verificationNotes: "ملاحظات التحقيق",
+  actionOwner: "مسؤول الإجراء",
+  dueDate: "تاريخ الاستحقاق",
+  reviewedBy: "راجعه",
+  reviewedAt: "تاريخ المراجعة",
+  hospitalSupervision: "إشراف المستشفى",
+  administrativeManager: "المدير الإداري",
   status: "الحالة",
+  dischargeReason: "سبب الخروج",
+  exitReason: "سبب الخروج",
+  transferDestination: "جهة التحويل",
+  caseType: "نوع الحالة",
+  careType: "نوع الرعاية",
+  artificialRespiration: "التنفس",
+  ventilationStartDate: "تاريخ بدء التنفس",
+  ventilationEndDate: "تاريخ فصل التنفس",
+  admissionDate: "تاريخ الدخول",
+  mobe: "المود",
+  section: "القسم",
+  parentPhone: "هاتف الأهل",
+  nationalId: "الرقم القومي",
+  address: "العنوان",
+  notes: "ملاحظات",
+  emergencyNumber: "رقم الطوارئ",
+  phone: "الهاتف",
+  email: "البريد",
+  role: "الدور",
+  title: "العنوان",
+  value: "القيمة",
+  key: "المفتاح",
+  patientId: "رقم الحالة",
+  caseId: "رقم الحالة",
+  waitingCaseId: "رقم حالة الطوارئ",
+  centralRoomRequired: "غرفة مركزية",
+  centralRoomCode: "كود الغرفة",
+  createdAt: "تاريخ الإنشاء",
+  updatedAt: "تاريخ التحديث",
   field: "الحقل",
   oldValue: "قبل",
   newValue: "بعد",
@@ -65,20 +113,60 @@ const DETAIL_VALUE_LABELS: Record<string, Record<string, string>> = {
   section: LABELS.WAITING_SECTION,
 };
 
-function formatDetails(details: string | null): string {
+/** Enum tokens that can appear as bare values in plain-text details. */
+const PLAIN_TEXT_TOKENS: Record<string, string> = {
+  intensive_care_high: "العناية المركزة الكبرى",
+  intensive_care_medium: "العناية المركزة المتوسطة",
+  internal_transfer: "تحويل داخلي",
+  high_frequency: "تردد عالي (HFO)",
+  oxygen_mask: "ماسك أكسجين",
+  unauthorized: "خروج بدون إذن",
+  transferred: "تحويل لمستشفى أخرى",
+  recovering: "تعافي",
+  discharged: "خروج",
+  cancelled: "ملغي / محول",
+  admitted: "تم الدخول",
+  critical: "حرج",
+  improved: "تحسن",
+  request: "بناءً على الطلب",
+  waiting: "في الانتظار",
+  active: "نشط",
+  death: "وفاة",
+  reception: "استقبال",
+  incubator: "حضانة",
+  standby: "استاندباي",
+  servo: "سيرفو",
+  picu: "عناية مركزة أطفال (PICU)",
+  cpap: "سباب (CPAP)",
+  hfnc: "HFNC",
+  vent: "فنت (VENT)",
+  box: "بوكس / نيزل كانيولا",
+};
+
+/** Translate standalone enum tokens inside a plain (non-JSON) details string. */
+function translatePlainTextDetails(text: string): string {
+  const tokens = Object.keys(PLAIN_TEXT_TOKENS).sort((a, b) => b.length - a.length);
+  const pattern = new RegExp(`\\b(${tokens.join("|")})\\b`, "g");
+  return text.replace(pattern, (m) => PLAIN_TEXT_TOKENS[m] ?? m);
+}
+
+function formatDetails(details: string | null, deptNames?: Map<number, string>): string {
   if (!details) return "—";
   try {
     const obj: unknown = JSON.parse(details);
     if (obj && typeof obj === "object" && !Array.isArray(obj)) {
       return Object.entries(obj as Record<string, unknown>)
         .map(([k, v]) => {
-          const value = v === null || v === undefined || v === "" ? "—" : (DETAIL_VALUE_LABELS[k]?.[String(v)] ?? String(v));
+          let value: string;
+          if (v === null || v === undefined || v === "") value = "—";
+          else if (k === "departmentId" && deptNames?.has(Number(v))) value = deptNames.get(Number(v))!;
+          else value = DETAIL_VALUE_LABELS[k]?.[String(v)] ?? String(v);
           return `${DETAIL_LABELS[k] ?? k}: ${value}`;
         })
         .join(" • ");
     }
-  } catch { /* not JSON — fall through to the raw text */ }
-  return details;
+  } catch { /* not JSON — translate the plain text below */ }
+  return translatePlainTextDetails(details);
 }
 
 export default function AuditLog() {
@@ -86,6 +174,7 @@ export default function AuditLog() {
   const [pw, setPw] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [deptNames, setDeptNames] = useState<Map<number, string>>(new Map());
   const [loading, setLoading] = useState(false);
   const { logo_base64, watermark_enabled } = useAppSettings();
 
@@ -101,8 +190,13 @@ export default function AuditLog() {
   const loadLogs = async () => {
     setLoading(true);
     try {
-      const data = await apiGet<AuditLog[]>("/api/audit-logs?limit=200");
+      const [data, depts] = await Promise.all([
+        apiGet<AuditLog[]>("/api/audit-logs?limit=200"),
+        apiGet<any>("/api/departments").catch(() => []),
+      ]);
       setLogs(data);
+      const list = Array.isArray(depts) ? depts : (depts?.departments ?? []);
+      setDeptNames(new Map(list.map((d: any) => [d.id as number, d.name as string])));
     } catch (e: any) {
       toast.error("حدث خطأ: " + e.message);
     } finally {
@@ -220,7 +314,7 @@ export default function AuditLog() {
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{log.entityType}</TableCell>
                     <TableCell className="text-sm font-medium">{log.entityName ?? "—"}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground max-w-[200px] truncate" title={log.details ?? undefined}>{formatDetails(log.details)}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground max-w-[200px] truncate" title={log.details ?? undefined}>{formatDetails(log.details, deptNames)}</TableCell>
                     <TableCell className="text-xs">{log.performedBy ?? "—"}</TableCell>
                   </TableRow>
                 ))}
