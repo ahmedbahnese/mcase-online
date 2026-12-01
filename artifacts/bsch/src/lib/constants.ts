@@ -74,15 +74,15 @@ export function translate(key: string, dict: Record<string, string>): string {
   return dict[key] || key;
 }
 
-export function calcStayDays(admissionDate: string | Date | null | undefined): number {
+export function calcStayDays(admissionDate: string | Date | null | undefined, endDate?: string | Date | null | undefined): number {
   if (!admissionDate) return 0;
   const from = new Date(admissionDate);
-  const now = new Date();
-  return Math.floor((now.getTime() - from.getTime()) / 86400000);
+  const end = endDate ? new Date(endDate) : new Date();
+  return Math.max(0, Math.floor((end.getTime() - from.getTime()) / 86400000));
 }
 
-export function calcStayLabel(admissionDate: string | Date | null | undefined): string {
-  const days = calcStayDays(admissionDate);
+export function calcStayLabel(admissionDate: string | Date | null | undefined, endDate?: string | Date | null | undefined): string {
+  const days = calcStayDays(admissionDate, endDate);
   if (days === 0) return "اليوم";
   return `${days} يوم`;
 }

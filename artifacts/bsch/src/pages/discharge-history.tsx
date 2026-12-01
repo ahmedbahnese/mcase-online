@@ -207,7 +207,7 @@ export default function DischargeHistory() {
                     <TableCell className="text-sm">{c.departmentName}</TableCell>
                     <TableCell className="text-sm">{formatDateAr(c.admissionDate)}</TableCell>
                     <TableCell className="text-sm">{formatDateAr(c.dischargeDate)}</TableCell>
-                    <TableCell className="text-sm">{calcStayLabel(c.admissionDate)}</TableCell>
+                    <TableCell className="text-sm">{calcStayLabel(c.admissionDate, c.dischargeDate)}</TableCell>
                     <TableCell className="text-sm">
                       {c.dischargeReason === "internal_transfer" ? (
                         <span className="inline-flex items-center gap-1 text-blue-600 font-medium">

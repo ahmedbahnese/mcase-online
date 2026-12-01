@@ -35,6 +35,39 @@ const actionColors: Record<string, string> = {
   "تم الدخول": "bg-green-500/20 text-green-700",
 };
 
+/** Audit-log `details` is stored as a JSON string — render it as readable
+ *  "label: value" pairs instead of raw JSON. Non-JSON text passes through. */
+const DETAIL_LABELS: Record<string, string> = {
+  patientName: "الاسم",
+  departmentId: "القسم",
+  departmentName: "القسم",
+  diagnosis: "التشخيص",
+  age: "السن",
+  fileNumber: "رقم الملف",
+  incidentType: "نوع الحادث",
+  incidentLocation: "المكان",
+  reportDate: "التاريخ",
+  status: "الحالة",
+  field: "الحقل",
+  oldValue: "قبل",
+  newValue: "بعد",
+  from: "من",
+  to: "إلى",
+};
+
+function formatDetails(details: string | null): string {
+  if (!details) return "—";
+  try {
+    const obj: unknown = JSON.parse(details);
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      return Object.entries(obj as Record<string, unknown>)
+        .map(([k, v]) => `${DETAIL_LABELS[k] ?? k}: ${v === null || v === undefined || v === "" ? "—" : String(v)}`)
+        .join(" • ");
+    }
+  } catch { /* not JSON — fall through to the raw text */ }
+  return details;
+}
+
 export default function AuditLog() {
   const [unlocked, setUnlocked] = useState(false);
   const [pw, setPw] = useState("");
@@ -174,7 +207,7 @@ export default function AuditLog() {
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{log.entityType}</TableCell>
                     <TableCell className="text-sm font-medium">{log.entityName ?? "—"}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground max-w-[200px] truncate">{log.details ?? "—"}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground max-w-[200px] truncate" title={log.details ?? undefined}>{formatDetails(log.details)}</TableCell>
                     <TableCell className="text-xs">{log.performedBy ?? "—"}</TableCell>
                   </TableRow>
                 ))}

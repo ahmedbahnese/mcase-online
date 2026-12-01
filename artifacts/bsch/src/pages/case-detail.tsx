@@ -275,7 +275,7 @@ export default function CaseDetail() {
               <Badge className={`text-xs border ${STATUS_COLORS[patient.status] ?? ""}`}>
                 {translate(patient.status, LABELS.STATUS)}
               </Badge>
-              <span className="text-xs text-muted-foreground">مدة الإقامة: {calcStayLabel(patient.admissionDate)}</span>
+              <span className="text-xs text-muted-foreground">مدة الإقامة: {calcStayLabel(patient.admissionDate, patient.dischargeDate)}</span>
               {patient.departmentName && (
                 <span className="text-xs text-muted-foreground">| {patient.departmentName}</span>
               )}

@@ -28,7 +28,7 @@ function exportCasesExcel(cases: any[], depts: any[], hospitalName: string, repo
     columns: ["م", "الاسم", "السن", "التشخيص", "تاريخ الدخول", "مدة الإقامة", "سرير/محضن", "ت. التوصيل", "التنفس", "مود"],
     rows: cases.map((c, i) => [
       i + 1, c.patientName, c.age ?? "", c.diagnosis ?? "",
-      formatDateAr(c.admissionDate), calcStayLabel(c.admissionDate), getBed(c.departmentId),
+      formatDateAr(c.admissionDate), calcStayLabel(c.admissionDate, (c as any).dischargeDate), getBed(c.departmentId),
       formatDateAr(c.ventilationStartDate), translate(c.artificialRespiration, LABELS.ARTIFICIAL_RESPIRATION), c.mobe ?? "",
     ]),
     columnWidths: [7, 28, 14, 32, 18, 16, 14, 18, 18, 14],
@@ -58,7 +58,7 @@ function GroupCasesDialog({ deptIds, groupLabel, open, onClose }: {
         <td>${c.age ?? "—"}</td>
         <td>${c.diagnosis ?? "—"}</td>
         <td>${formatDateAr(c.admissionDate)}</td>
-        <td>${calcStayLabel(c.admissionDate)}</td>
+        <td>${calcStayLabel(c.admissionDate, (c as any).dischargeDate)}</td>
         <td>${getBed(c.departmentId)}</td>
         <td>${formatDateAr((c as any).ventilationStartDate)}</td>
         <td>${translate(c.artificialRespiration, LABELS.ARTIFICIAL_RESPIRATION)}</td>
@@ -81,7 +81,7 @@ function GroupCasesDialog({ deptIds, groupLabel, open, onClose }: {
       <tr>
         <td>${i + 1}</td><td><strong>${c.patientName}</strong></td><td>${c.age ?? "—"}</td>
         <td>${c.diagnosis ?? "—"}</td><td>${formatDateAr(c.admissionDate)}</td>
-        <td>${calcStayLabel(c.admissionDate)}</td><td>${getBed(c.departmentId)}</td>
+        <td>${calcStayLabel(c.admissionDate, (c as any).dischargeDate)}</td><td>${getBed(c.departmentId)}</td>
         <td>${translate(c.artificialRespiration, LABELS.ARTIFICIAL_RESPIRATION)}</td><td>${c.mobe ?? "—"}</td>
       </tr>`).join("");
     exportPDF(`
@@ -141,7 +141,7 @@ function GroupCasesDialog({ deptIds, groupLabel, open, onClose }: {
                     <td className="border p-2">{c.age ?? "—"}</td>
                     <td className="border p-2">{c.diagnosis ?? "—"}</td>
                     <td className="border p-2 whitespace-nowrap">{formatDateAr(c.admissionDate)}</td>
-                    <td className="border p-2 text-center">{calcStayLabel(c.admissionDate)}</td>
+                    <td className="border p-2 text-center">{calcStayLabel(c.admissionDate, (c as any).dischargeDate)}</td>
                     <td className="border p-2 text-center">{getBed(c.departmentId)}</td>
                     <td className="border p-2 whitespace-nowrap text-xs">{formatDateAr((c as any).ventilationStartDate)}</td>
                     <td className="border p-2 text-xs">{translate(c.artificialRespiration, LABELS.ARTIFICIAL_RESPIRATION)}</td>

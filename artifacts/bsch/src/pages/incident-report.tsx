@@ -209,6 +209,7 @@ export default function IncidentReportPage() {
   const [currentReport, setCurrentReport] = useState<ReturnType<typeof emptyForm> & { id?: number }>(emptyForm());
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [listLoading, setListLoading] = useState(true);
   const [showPrint, setShowPrint] = useState(false);
   const { logo_base64, watermark_enabled, incident_signatories } = useAppSettings();
   const signatories = parseIncidentSignatories(incident_signatories);
@@ -224,10 +225,12 @@ export default function IncidentReportPage() {
   }, []);
 
   const loadReports = async () => {
+    setListLoading(true);
     try {
       const data = await apiGet<IncidentReport[]>("/api/incident-reports");
       setReports(data);
     } catch { }
+    finally { setListLoading(false); }
   };
 
   const handleSave = async () => {
@@ -345,7 +348,13 @@ export default function IncidentReportPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {reports.length === 0 ? (
+                {listLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center h-24 text-muted-foreground">
+                      جاري تحميل التقارير...
+                    </TableCell>
+                  </TableRow>
+                ) : reports.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className="text-center h-24 text-muted-foreground">
                       لا توجد تقارير حوادث حتى الآن

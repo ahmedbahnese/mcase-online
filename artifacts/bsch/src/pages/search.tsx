@@ -149,7 +149,7 @@ export default function Search() {
                       <TableCell className="font-mono text-xs text-muted-foreground">{c.fileNumber || "—"}</TableCell>
                       <TableCell>{c.departmentName}</TableCell>
                       <TableCell className="text-sm">{formatDateAr(c.admissionDate)}</TableCell>
-                      <TableCell className="text-sm">{calcStayLabel(c.admissionDate)}</TableCell>
+                      <TableCell className="text-sm">{calcStayLabel(c.admissionDate, c.dischargeDate)}</TableCell>
                       <TableCell className="text-xs">{translate(c.artificialRespiration, LABELS.ARTIFICIAL_RESPIRATION)}</TableCell>
                       <TableCell>
                         <Badge variant={c.status === "discharged" ? "outline" : c.status === "critical" ? "destructive" : "default"}>

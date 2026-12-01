@@ -13,9 +13,10 @@ function formatDateAr(val: string | null | undefined): string {
   } catch { return "—"; }
 }
 
-function calcStayLabel(admissionDate: string | null | undefined): string {
+function calcStayLabel(admissionDate: string | null | undefined, endDate?: string | null | undefined): string {
   if (!admissionDate) return "—";
-  const diff = Math.floor((Date.now() - new Date(admissionDate).getTime()) / 86400000);
+  const end = endDate ? new Date(endDate).getTime() : Date.now();
+  const diff = Math.floor((end - new Date(admissionDate).getTime()) / 86400000);
   if (diff === 0) return "اليوم";
   if (diff === 1) return "يوم";
   if (diff < 11) return `${diff} أيام`;
@@ -45,7 +46,7 @@ const ALL_DEPT_FIELDS: { key: string; label: string; getText: (c: any) => string
   { key: "age",                   label: "السن",             getText: c => c.age ?? "—" },
   { key: "diagnosis",             label: "التشخيص",         getText: c => c.diagnosis ?? "—" },
   { key: "admissionDate",         label: "تاريخ الدخول",    getText: c => formatDateAr(c.admissionDate) },
-  { key: "stayDays",              label: "مدة الإقامة",     getText: c => calcStayLabel(c.admissionDate) },
+  { key: "stayDays",              label: "مدة الإقامة",     getText: c => calcStayLabel(c.admissionDate, c.dischargeDate) },
   { key: "status",                label: "الحالة",          getText: c => translate(c.status, STATUS_MAP) },
   { key: "artificialRespiration", label: "التنفس الصناعي",  getText: c => translate(c.artificialRespiration, RESP_MAP) },
   { key: "mobe",                  label: "MOBE",             getText: c => c.mobe ?? "—" },

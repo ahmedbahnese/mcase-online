@@ -286,7 +286,7 @@ export default function PrintReports() {
         <td>${c.age ?? "—"}</td>
         <td>${c.diagnosis ?? "—"}</td>
         <td>${fa(c.admissionDate)}</td>
-        <td>${calcStayLabel(c.admissionDate as string)}</td>
+        <td>${calcStayLabel(c.admissionDate as string, (c as any).dischargeDate)}</td>
         <td>${bedType}</td>
         <td>${fa(c.ventilationStartDate)}</td>
         <td>${fa(c.ventilationEndDate)}</td>
@@ -523,7 +523,7 @@ export default function PrintReports() {
                       <td className="border border-gray-400 p-1 text-center whitespace-nowrap">{c.age ?? "—"}</td>
                       <td className="border border-gray-400 p-1 max-w-[150px]">{c.diagnosis ?? "—"}</td>
                       <td className="border border-gray-400 p-1 text-center whitespace-nowrap">{formatDateAr(c.admissionDate)}</td>
-                      <td className="border border-gray-400 p-1 text-center whitespace-nowrap">{calcStayLabel(c.admissionDate)}</td>
+                      <td className="border border-gray-400 p-1 text-center whitespace-nowrap">{calcStayLabel(c.admissionDate, c.dischargeDate)}</td>
                       <td className="border border-gray-400 p-1 text-center font-medium">{bedType}</td>
                       <td className="border border-gray-400 p-1 text-center">
                         <InlineDateCell caseId={c.id} field="ventilationStartDate" value={c.ventilationStartDate} onSaved={handleLocalEdit} />
