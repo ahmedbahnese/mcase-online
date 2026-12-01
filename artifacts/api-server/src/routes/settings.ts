@@ -43,7 +43,7 @@ async function isSettingsPasswordConfigured(): Promise<boolean> {
 router.get("/settings", async (req, res): Promise<void> => {
   const rows = await db.select().from(settingsTable);
   const map: Record<string, string | null> = {};
-  const publicKeys = new Set(["hospital_name", "logo_base64", "theme_color", "watermark_enabled", "supervisors"]);
+  const publicKeys = new Set(["hospital_name", "logo_base64", "theme_color", "watermark_enabled", "supervisors", "incident_signatories"]);
   const founderIntegrationKeys = new Set(["whatsapp_enabled", "whatsapp_phone_number_id", "whatsapp_business_account_id", "whatsapp_verify_token", "whatsapp_group_id", "telegram_enabled", "telegram_chat_id", "ai_assessment_template", "clinic_booking_template", "clinic_confirmation_template", "clinic_weekly_schedule"]);
   const isFounder = (await getCurrentUserAccess(req.headers.cookie)).isFounder;
   for (const row of rows) {

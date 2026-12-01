@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useSettingsActions } from "@/contexts/settings-context";
+import { useSettingsActions, DEFAULT_INCIDENT_SIGNATORIES, parseIncidentSignatories, type IncidentSignatory } from "@/contexts/settings-context";
 import {
   Settings, Lock, Eye, EyeOff, Upload, Save, User, Plus, Trash2,
   Palette, Building2, Edit2, X, Check
@@ -71,6 +71,7 @@ interface SettingsData {
   hospital_name?: string;
   logo_base64?: string;
   supervisors?: string;
+  incident_signatories?: string;
   theme_color?: string;
   named_passwords?: string;
   watermark_enabled?: string;
@@ -198,6 +199,11 @@ export default function SettingsPage() {
   const [supervisors, setSupervisors] = useState<string[]>([]);
   const [newSupervisor, setNewSupervisor] = useState("");
 
+  // Incident report signatories
+  const [incidentSignatories, setIncidentSignatories] = useState<IncidentSignatory[]>([...DEFAULT_INCIDENT_SIGNATORIES]);
+  const [newSignatoryTitle, setNewSignatoryTitle] = useState("");
+  const [newSignatoryName, setNewSignatoryName] = useState("");
+
   // Named passwords
   const [namedPasswords, setNamedPasswords] = useState<NamedPassword[]>([]);
   const [newNpName, setNewNpName] = useState("");
@@ -256,6 +262,11 @@ export default function SettingsPage() {
       if ((data as any).assessment_auto_send !== undefined) setAssessmentAutoSend((data as any).assessment_auto_send === "true");
       if (data.supervisors) {
         try { setSupervisors(JSON.parse(data.supervisors)); } catch { setSupervisors([]); }
+      }
+      if (data.incident_signatories) {
+        setIncidentSignatories(parseIncidentSignatories(data.incident_signatories));
+      } else {
+        setIncidentSignatories([...DEFAULT_INCIDENT_SIGNATORIES]);
       }
       if (data.named_passwords) {
         try { setNamedPasswords(JSON.parse(data.named_passwords)); } catch { setNamedPasswords([]); }
@@ -322,6 +333,25 @@ export default function SettingsPage() {
   const removeSupervisor = (i: number) => {
     const updated = supervisors.filter((_, idx) => idx !== i);
     setSupervisors(updated); saveSupervisors(updated);
+  };
+
+  /* ─── Incident report signatories ─── */
+  const saveSignatories = (list: IncidentSignatory[]) => saveSetting("incident_signatories", JSON.stringify(list));
+  const addSignatory = () => {
+    if (!newSignatoryTitle.trim() || !newSignatoryName.trim()) { toast.error("المنصب والاسم مطلوبان"); return; }
+    const updated = [...incidentSignatories, { title: newSignatoryTitle.trim(), name: newSignatoryName.trim() }];
+    setIncidentSignatories(updated); setNewSignatoryTitle(""); setNewSignatoryName(""); saveSignatories(updated);
+  };
+  const removeSignatory = (i: number) => {
+    const updated = incidentSignatories.filter((_, idx) => idx !== i);
+    setIncidentSignatories(updated); saveSignatories(updated);
+  };
+  const updateSignatory = (i: number, field: "title" | "name", value: string) => {
+    setIncidentSignatories(prev => prev.map((s, idx) => idx === i ? { ...s, [field]: value } : s));
+  };
+  const saveSignatoryEdits = () => {
+    const cleaned = incidentSignatories.map(s => ({ title: s.title.trim(), name: s.name.trim() })).filter(s => s.title || s.name);
+    setIncidentSignatories(cleaned); saveSignatories(cleaned);
   };
 
   /* ─── Named Passwords ─── */
@@ -963,6 +993,52 @@ export default function SettingsPage() {
               placeholder="د. اسم المسئول" className="h-9" />
             <Button size="sm" onClick={addSupervisor} disabled={!newSupervisor.trim() || loading} className="gap-1">
               <Plus className="h-4 w-4" /> إضافة
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Incident report signatories */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Edit2 className="h-4 w-4" /> أسماء الموقّعين في تقرير الحادث
+          </CardTitle>
+          <CardDescription className="text-xs">الأسماء والمناصب التي تظهر أسفل تقرير الحادث عند الطباعة والتصدير — أضف أو عدّل أو احذف كما تريد</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {incidentSignatories.length > 0 && (
+            <div className="space-y-2">
+              {incidentSignatories.map((s, i) => (
+                <div key={i} className="flex items-center gap-2 bg-muted/30 px-3 py-2 rounded-md">
+                  <span className="text-sm font-medium text-muted-foreground w-5 text-center shrink-0">{i + 1}.</span>
+                  <Input value={s.title} onChange={e => updateSignatory(i, "title", e.target.value)}
+                    placeholder="المنصب (مثال: مدير عام الطب العلاجي)" className="h-8 text-sm flex-1" />
+                  <Input value={s.name} onChange={e => updateSignatory(i, "name", e.target.value)}
+                    placeholder="الاسم (مثال: د / سعيد عوض)" className="h-8 text-sm flex-1" />
+                  <Button size="sm" variant="ghost" className="h-8 w-8 p-0 shrink-0 text-destructive hover:bg-destructive/10"
+                    onClick={() => removeSignatory(i)}>
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          {incidentSignatories.length === 0 && <p className="text-sm text-muted-foreground text-center py-2">لا يوجد موقّعون — سيظهر التقرير بدون توقيعات</p>}
+          <div className="flex gap-2 pt-1">
+            <Input value={newSignatoryTitle} onChange={e => setNewSignatoryTitle(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && addSignatory()}
+              placeholder="المنصب" className="h-9 flex-1" />
+            <Input value={newSignatoryName} onChange={e => setNewSignatoryName(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && addSignatory()}
+              placeholder="الاسم" className="h-9 flex-1" />
+            <Button size="sm" onClick={addSignatory} disabled={!newSignatoryTitle.trim() || !newSignatoryName.trim() || loading} className="gap-1">
+              <Plus className="h-4 w-4" /> إضافة
+            </Button>
+          </div>
+          <div className="flex justify-end pt-1">
+            <Button size="sm" variant="outline" onClick={saveSignatoryEdits} disabled={loading} className="gap-1">
+              <Save className="h-4 w-4" /> حفظ التعديلات
             </Button>
           </div>
         </CardContent>

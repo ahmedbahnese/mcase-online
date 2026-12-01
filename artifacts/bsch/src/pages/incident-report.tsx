@@ -11,7 +11,7 @@ import { apiGet, apiPost, apiPatch, apiDelete } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { formatDateTimeAr } from "@/lib/constants";
 import { ReportWatermark } from "@/components/report-watermark";
-import { useAppSettings } from "@/contexts/settings-context";
+import { useAppSettings, parseIncidentSignatories, type IncidentSignatory } from "@/contexts/settings-context";
 import { exportPDF } from "@/lib/pdf-export";
 
 interface IncidentCase {
@@ -56,14 +56,17 @@ function emptyCase(id: number): IncidentCase {
   return { id, name: "", age: "", address: "", diagnosis: "", hospital: "", followup: "", phone: "", nationalId: "" };
 }
 
-function incidentHtml(report: ReportForm): string {
+function incidentHtml(report: ReportForm, signatories: IncidentSignatory[]): string {
   const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
   const rows = report.cases.map((c, i) => `<tr><td>${i + 1}</td><td>${esc(c.name || "—")}</td><td>${esc(c.age || "—")}</td><td>${esc(c.address || "—")}</td><td>${esc(c.diagnosis || "—")}</td><td>${esc(c.hospital || "—")}</td><td>${esc(c.followup || "—")}</td></tr>`).join("");
-  return `<section dir="rtl" class="report"><div class="header"><h2>تقرير الحادث</h2></div><div class="details"><p><b>➢ نوع الحادث:</b> ${esc(report.incidentType || "—")} &nbsp;&nbsp; <b>➢ مكان وقوع الحادث:</b> ${esc(report.incidentLocation || "—")}</p><p><b>➢ وقت إبلاغ الحادث:</b> ${esc(report.reportDate)} &nbsp; الموافق: يوم ${esc(report.reportDay)} &nbsp; الساعة: ${esc(report.reportTime)} م</p><p><b>➢ إجمالي عدد المصابين:</b> (${report.totalInjured}) &nbsp;&nbsp; <b>➢ إجمالي عدد الوفيات:</b> (${report.totalDeaths})</p>${report.hospitalsTransferredTo ? `<p><b>➢ المستشفيات التي تم التحويل إليها:</b> ${esc(report.hospitalsTransferredTo)}</p>` : ""}</div><h3 class="cases-title">بيان بأسماء الحالات</h3><table><thead><tr><th>م</th><th>الاسم</th><th>السن</th><th>العنوان</th><th>التشخيص</th><th>مستشفى الإخلاء</th><th>المتابعة</th></tr></thead><tbody>${rows}</tbody></table><div class="signatures"><div><span></span><b>مدير إدارة الرعاية الحرجة و العاجلة</b><small>د / أحمد حراز</small></div><div><span></span><b>مدير عام الطب العلاجي</b><small>د / سعيد عوض</small></div><div><span></span><b>وكيل الوزارة</b><small>أ.د / إسلام عساف</small></div></div></section>`;
+  const signatures = signatories.length > 0
+    ? `<div class="signatures">${signatories.map(s => `<div><span></span><b>${esc(s.title)}</b><small>${esc(s.name)}</small></div>`).join("")}</div>`
+    : "";
+  return `<section dir="rtl" class="report"><div class="header"><h2>تقرير الحادث</h2></div><div class="details"><p><b>➢ نوع الحادث:</b> ${esc(report.incidentType || "—")} &nbsp;&nbsp; <b>➢ مكان وقوع الحادث:</b> ${esc(report.incidentLocation || "—")}</p><p><b>➢ وقت إبلاغ الحادث:</b> ${esc(report.reportDate)} &nbsp; الموافق: يوم ${esc(report.reportDay)} &nbsp; الساعة: ${esc(report.reportTime)} م</p><p><b>➢ إجمالي عدد المصابين:</b> (${report.totalInjured}) &nbsp;&nbsp; <b>➢ إجمالي عدد الوفيات:</b> (${report.totalDeaths})</p>${report.hospitalsTransferredTo ? `<p><b>➢ المستشفيات التي تم التحويل إليها:</b> ${esc(report.hospitalsTransferredTo)}</p>` : ""}</div><h3 class="cases-title">بيان بأسماء الحالات</h3><table><thead><tr><th>م</th><th>الاسم</th><th>السن</th><th>العنوان</th><th>التشخيص</th><th>مستشفى الإخلاء</th><th>المتابعة</th></tr></thead><tbody>${rows}</tbody></table>${signatures}</section>`;
 }
 
-function downloadIncidentWord(report: ReportForm): void {
-  const html = `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>body{font-family:Arial,Tahoma,sans-serif;direction:rtl;margin:0;color:#000}.report{padding:32px}.header{text-align:center;border-bottom:2px solid #000;padding-bottom:16px;margin-bottom:24px}.details{font-size:14px;line-height:1.8}.cases-title{text-align:center;border:1px solid #000;padding:8px;margin:12px 0 8px}table{border-collapse:collapse;width:100%;font-size:11px;margin-bottom:36px;page-break-inside:auto}thead{display:table-header-group}tr{page-break-inside:avoid}th,td{border:1px solid #000;padding:6px;text-align:right;vertical-align:top}th{background:#f3f4f6}.signatures{display:flex;justify-content:space-between;margin-top:48px;text-align:center;font-size:11px}.signatures div{display:flex;flex-direction:column;min-width:150px}.signatures span{height:24px;border-bottom:1px solid #000;margin-bottom:4px}.signatures small{margin-top:4px}@page{size:A4 portrait;margin:1cm}</style></head><body>${incidentHtml(report)}</body></html>`;
+function downloadIncidentWord(report: ReportForm, signatories: IncidentSignatory[]): void {
+  const html = `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>body{font-family:Arial,Tahoma,sans-serif;direction:rtl;margin:0;color:#000}.report{padding:32px}.header{text-align:center;border-bottom:2px solid #000;padding-bottom:16px;margin-bottom:24px}.details{font-size:14px;line-height:1.8}.cases-title{text-align:center;border:1px solid #000;padding:8px;margin:12px 0 8px}table{border-collapse:collapse;width:100%;font-size:11px;margin-bottom:36px;page-break-inside:auto}thead{display:table-header-group}tr{page-break-inside:avoid}th,td{border:1px solid #000;padding:6px;text-align:right;vertical-align:top}th{background:#f3f4f6}.signatures{display:flex;justify-content:space-between;margin-top:48px;text-align:center;font-size:11px}.signatures div{display:flex;flex-direction:column;min-width:150px}.signatures span{height:24px;border-bottom:1px solid #000;margin-bottom:4px}.signatures small{margin-top:4px}@page{size:A4 portrait;margin:1cm}</style></head><body>${incidentHtml(report, signatories)}</body></html>`;
   const blob = new Blob(["\ufeff", html], { type: "application/msword" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -126,7 +129,7 @@ function emptyForm(): ReportForm {
   };
 }
 
-function ReportPrintView({ report, logo }: { report: ReportForm; logo?: string | null }) {
+function ReportPrintView({ report, logo, signatories }: { report: ReportForm; logo?: string | null; signatories: IncidentSignatory[] }) {
   const dateStr = report.reportDate;
   return (
     <div className="relative bg-white text-black p-8 print:p-4 text-sm overflow-hidden" dir="rtl" style={{ fontFamily: "Arial, sans-serif" }}>
@@ -183,24 +186,18 @@ function ReportPrintView({ report, logo }: { report: ReportForm; logo?: string |
         </tbody>
       </table>
 
-      {/* Signatures */}
-      <div className="flex justify-between mt-12 text-xs text-center">
-        <div>
-          <div className="w-40 border-b border-black mb-1 h-6" />
-          <p className="font-bold">مدير إدارة الرعاية الحرجة و العاجلة</p>
-          <p>د / أحمد حراز</p>
+      {/* Signatures — from Settings ("أسماء الموقّعين في تقرير الحادث"), defaults to the three current names */}
+      {signatories.length > 0 && (
+        <div className="flex justify-between mt-12 text-xs text-center">
+          {signatories.map((s, i) => (
+            <div key={i}>
+              <div className="w-40 border-b border-black mb-1 h-6" />
+              <p className="font-bold">{s.title}</p>
+              <p>{s.name}</p>
+            </div>
+          ))}
         </div>
-        <div>
-          <div className="w-40 border-b border-black mb-1 h-6" />
-          <p className="font-bold">مدير عام الطب العلاجي</p>
-          <p>د / سعيد عوض</p>
-        </div>
-        <div>
-          <div className="w-40 border-b border-black mb-1 h-6" />
-          <p className="font-bold">وكيل الوزارة</p>
-          <p>أ.د / إسلام عساف</p>
-        </div>
-      </div>
+      )}
       </div>
     </div>
   );
@@ -213,7 +210,8 @@ export default function IncidentReportPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showPrint, setShowPrint] = useState(false);
-  const { logo_base64, watermark_enabled } = useAppSettings();
+  const { logo_base64, watermark_enabled, incident_signatories } = useAppSettings();
+  const signatories = parseIncidentSignatories(incident_signatories);
 
   useEffect(() => {
     loadReports();
@@ -416,10 +414,10 @@ export default function IncidentReportPage() {
             </Button>
           )}
           {showPrint && <>
-            <Button variant="outline" className="gap-2" onClick={() => exportPDF(incidentHtml(currentReport), `بيان حادث ${currentReport.reportDate}`, logo_base64, watermark_enabled ? logo_base64 : null)}>
+            <Button variant="outline" className="gap-2" onClick={() => exportPDF(incidentHtml(currentReport, signatories), `بيان حادث ${currentReport.reportDate}`, logo_base64, watermark_enabled ? logo_base64 : null)}>
               <FileDown className="h-4 w-4" /> PDF
             </Button>
-            <Button variant="outline" className="gap-2" onClick={() => downloadIncidentWord(currentReport)}>
+            <Button variant="outline" className="gap-2" onClick={() => downloadIncidentWord(currentReport, signatories)}>
               <FileText className="h-4 w-4" /> Word قابل للتعديل
             </Button>
           </>}
@@ -515,7 +513,7 @@ export default function IncidentReportPage() {
         </Card>
       ) : (
         <div className="print:shadow-none shadow-md rounded-lg overflow-hidden">
-          <ReportPrintView report={currentReport} logo={logo_base64} />
+          <ReportPrintView report={currentReport} logo={logo_base64} signatories={signatories} />
         </div>
       )}
     </ReportWatermark>
