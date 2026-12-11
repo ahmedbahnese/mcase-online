@@ -223,7 +223,7 @@ const isProduction = process.env.NODE_ENV === "production";
  * different body parser), fall back to the re-serialised JSON body.
  */
 async function verifyWhatsAppSignature(req: any): Promise<boolean> {
-  const appSecret = await setting("whatsapp_app_secret");
+  const appSecret = (await setting("whatsapp_app_secret")).trim();
   const signature = req.header("X-Hub-Signature-256") ?? "";
   if (!appSecret) {
     if (isProduction) {
@@ -237,7 +237,9 @@ async function verifyWhatsAppSignature(req: any): Promise<boolean> {
   const rawBody: Buffer | undefined = (req as any).rawBody;
   const bodyBytes = rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}), "utf8");
   const expected = `sha256=${createHmac("sha256", appSecret).update(bodyBytes).digest("hex")}`;
-  return timingSafeCompare(signature, expected);
+  const ok = timingSafeCompare(signature, expected);
+  if (!ok) logger.warn({ secretLength: appSecret.length, hasRawBody: Boolean(rawBody) }, "WhatsApp webhook signature mismatch");
+  return ok;
 }
 
 /**

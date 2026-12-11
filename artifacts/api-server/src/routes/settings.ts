@@ -108,6 +108,12 @@ router.post("/settings", requireFounder, async (req, res): Promise<void> => {
 
   let storedValue = value;
 
+  // Tokens/secrets pasted from provider dashboards often carry stray
+  // whitespace/newlines that silently break signature checks — trim them.
+  if (["whatsapp_verify_token", "whatsapp_access_token", "whatsapp_app_secret", "telegram_bot_token", "telegram_webhook_secret"].includes(key)) {
+    storedValue = value.trim();
+  }
+
   // C5: passwords are stored HASHED (scrypt), never plaintext.
   if (key === "login_password" || key === "settings_password") {
     storedValue = isHashedPassword(value) ? value : await hashPassword(value);
