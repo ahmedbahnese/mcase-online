@@ -1,0 +1,61 @@
+name: Build Desktop App
+
+# Builds the BSCH thin-client Windows installers (NSIS + portable, ia32 + x64).
+# Run manually from the Actions tab, or push a version tag (e.g. v3.0.0) to
+# also attach the .exe files to a GitHub Release for hospital PCs to download.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: electron
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Prepare icon and drop stale lockfile
+        # icon.png is stored base64-encoded (icon.png.b64) because the push
+        # tooling only carries UTF-8 text; decode it for electron-builder.
+        # The old package-lock.json predates the thin-client rework.
+        run: |
+          if (Test-Path icon.png.b64) { [IO.File]::WriteAllBytes("icon.png", [Convert]::FromBase64String((Get-Content icon.png.b64 -Raw))) }
+          Remove-Item -Force -ErrorAction SilentlyContinue package-lock.json
+
+      - name: Install desktop dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build Windows installers (NSIS + portable, ia32 + x64)
+        run: npx electron-builder --win --publish never
+        env:
+          # No code signing: installers are unsigned (SmartScreen will warn
+          # on first run; hospital IT clicks "More info" -> "Run anyway").
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Upload installers as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsch-desktop-windows
+          path: electron/dist-electron/*.exe
+          if-no-files-found: error
+
+      - name: Attach installers to the GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: electron/dist-electron/*.exe
+          fail_on_unmatched_files: true
