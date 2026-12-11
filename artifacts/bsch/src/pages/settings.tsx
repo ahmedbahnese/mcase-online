@@ -75,6 +75,7 @@ interface SettingsData {
   watermark_enabled?: string;
   whatsapp_enabled?: string;
   whatsapp_phone_number_id?: string;
+  whatsapp_business_account_id?: string;
   whatsapp_recipients?: string;
   telegram_enabled?: string;
   telegram_chat_id?: string;
@@ -189,6 +190,7 @@ export default function SettingsPage() {
   const [watermarkEnabled, setWatermarkEnabled] = useState(true);
   const [whatsappEnabled, setWhatsappEnabled] = useState(false);
   const [whatsappPhoneId, setWhatsappPhoneId] = useState("");
+  const [whatsappWabaId, setWhatsappWabaId] = useState("");
   const [whatsappRecipients, setWhatsappRecipients] = useState("");
   const [telegramEnabled, setTelegramEnabled] = useState(false);
   const [telegramChatId, setTelegramChatId] = useState("");
@@ -271,6 +273,7 @@ export default function SettingsPage() {
       if (data.watermark_enabled !== undefined) setWatermarkEnabled(data.watermark_enabled !== "false");
       if (data.whatsapp_enabled !== undefined) setWhatsappEnabled(data.whatsapp_enabled === "true");
       if (data.whatsapp_phone_number_id) setWhatsappPhoneId(data.whatsapp_phone_number_id);
+      if (data.whatsapp_business_account_id) setWhatsappWabaId(data.whatsapp_business_account_id);
       if (data.whatsapp_recipients) setWhatsappRecipients(data.whatsapp_recipients);
       if (data.telegram_enabled !== undefined) setTelegramEnabled(data.telegram_enabled === "true");
       if (data.telegram_chat_id) setTelegramChatId(data.telegram_chat_id);
@@ -649,6 +652,7 @@ export default function SettingsPage() {
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={whatsappEnabled} onCheckedChange={v => setWhatsappEnabled(!!v)} /> تفعيل WhatsApp الرسمي</label>
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={telegramEnabled} onCheckedChange={v => setTelegramEnabled(!!v)} /> تفعيل Telegram</label>
             <div><Label>WhatsApp Phone Number ID</Label><Input dir="ltr" value={whatsappPhoneId} onChange={e => setWhatsappPhoneId(e.target.value)} /></div>
+            <div><Label>WhatsApp Business Account ID</Label><Input dir="ltr" value={whatsappWabaId} onChange={e => setWhatsappWabaId(e.target.value)} placeholder="Messaging account ID من صفحة API Setup في Meta" /></div>
             <div className="sm:col-span-2"><Label>أرقام واتساب المستلمة (رقم في كل سطر، بحد أقصى 10 أرقام)</Label><Textarea dir="ltr" rows={3} value={whatsappRecipients} onChange={e => setWhatsappRecipients(e.target.value)} placeholder={"2010xxxxxxxx\n2011xxxxxxxx"} /><p className="mt-1 text-xs text-muted-foreground">واتساب الرسمي يرسل لأرقام فردية لا لجروبات. الرقم التجريبي من Meta يرسل لحد 5 أرقام مسجلة للاختبار فقط، والرسائل خارج نافذة 24 ساعة من آخر رسالة من المستلم تحتاج قالبًا معتمدًا.</p></div>
             <div><Label>Telegram Chat ID</Label><Input dir="ltr" value={telegramChatId} onChange={e => setTelegramChatId(e.target.value)} /></div>
             <div><Label>WhatsApp Access Token</Label><Input type="password" dir="ltr" value={whatsappAccessToken} onChange={e => setWhatsappAccessToken(e.target.value)} placeholder="يُحفظ ولا يُعرض مرة أخرى" /></div>
@@ -659,10 +663,11 @@ export default function SettingsPage() {
           </div>
           <label className="flex items-center gap-2 rounded-md border bg-muted/20 p-3 text-sm"><Checkbox checked={assessmentAutoSend} onCheckedChange={v => setAssessmentAutoSend(!!v)} /> إرسال تقييم الحالة تلقائيًا إلى المجموعات عند إضافتها لقسم الطوارئ</label>
           <div><Label>نص التقييم (اختياري)</Label><Textarea rows={7} value={assessmentTemplate} onChange={e => setAssessmentTemplate(e.target.value)} placeholder="استخدم المتغيرات: {{hospitalName}} {{patientName}} {{age}} {{address}} {{diagnosis}} {{transferSource}} {{phone}} {{nationalId}} {{careType}}" /></div>
-          <Button disabled={loading} onClick={async () => { await saveSetting("whatsapp_enabled", String(whatsappEnabled)); await saveSetting("whatsapp_phone_number_id", whatsappPhoneId); await saveSetting("whatsapp_recipients", whatsappRecipients); await saveSetting("telegram_enabled", String(telegramEnabled)); await saveSetting("telegram_chat_id", telegramChatId); await saveSetting("assessment_auto_send", String(assessmentAutoSend)); await saveSetting("ai_assessment_template", assessmentTemplate); if (whatsappAccessToken) await saveSetting("whatsapp_access_token", whatsappAccessToken); if (whatsappVerifyToken) await saveSetting("whatsapp_verify_token", whatsappVerifyToken); if (whatsappAppSecret) await saveSetting("whatsapp_app_secret", whatsappAppSecret); if (telegramBotToken) await saveSetting("telegram_bot_token", telegramBotToken); if (telegramWebhookSecret) await saveSetting("telegram_webhook_secret", telegramWebhookSecret); setWhatsappAccessToken(""); setWhatsappVerifyToken(""); setWhatsappAppSecret(""); setTelegramBotToken(""); setTelegramWebhookSecret(""); void loadTelegramWebhookInfo(); }}><Save className="h-4 w-4 ml-1" /> حفظ إعدادات الرسائل</Button>
+          <Button disabled={loading} onClick={async () => { await saveSetting("whatsapp_enabled", String(whatsappEnabled)); await saveSetting("whatsapp_phone_number_id", whatsappPhoneId); await saveSetting("whatsapp_business_account_id", whatsappWabaId); await saveSetting("whatsapp_recipients", whatsappRecipients); await saveSetting("telegram_enabled", String(telegramEnabled)); await saveSetting("telegram_chat_id", telegramChatId); await saveSetting("assessment_auto_send", String(assessmentAutoSend)); await saveSetting("ai_assessment_template", assessmentTemplate); if (whatsappAccessToken) await saveSetting("whatsapp_access_token", whatsappAccessToken); if (whatsappVerifyToken) await saveSetting("whatsapp_verify_token", whatsappVerifyToken); if (whatsappAppSecret) await saveSetting("whatsapp_app_secret", whatsappAppSecret); if (telegramBotToken) await saveSetting("telegram_bot_token", telegramBotToken); if (telegramWebhookSecret) await saveSetting("telegram_webhook_secret", telegramWebhookSecret); setWhatsappAccessToken(""); setWhatsappVerifyToken(""); setWhatsappAppSecret(""); setTelegramBotToken(""); setTelegramWebhookSecret(""); void loadTelegramWebhookInfo(); }}><Save className="h-4 w-4 ml-1" /> حفظ إعدادات الرسائل</Button>
           <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/20 p-3">
             <Button variant="outline" disabled={registeringWebhook} onClick={async () => { setRegisteringWebhook(true); try { const result = await apiPost<{ ok: boolean; description?: string }>("/api/messaging/telegram/register-webhook", {}); if (result.ok) { toast.success("تم تسجيل ويبهوك تيليجرام بنجاح"); } else { toast.error("رفض تيليجرام تسجيل الويبهوك: " + (result.description || "خطأ غير معروف")); } } catch (e: any) { toast.error(e?.message ?? "تعذر تسجيل ويبهوك تيليجرام"); } finally { setRegisteringWebhook(false); void loadTelegramWebhookInfo(); } }}>{registeringWebhook ? "جار التسجيل..." : "تسجيل ويبهوك تيليجرام"}</Button>
             <Button variant="outline" disabled={testSending !== null} onClick={async () => { setTestSending("telegram"); try { await apiPost("/api/messaging/test-send", { channel: "telegram" }); toast.success("تم إرسال رسالة الاختبار إلى جروب تيليجرام"); } catch (e: any) { toast.error(e?.message ?? "تعذر إرسال رسالة الاختبار إلى تيليجرام"); } finally { setTestSending(null); } }}>{testSending === "telegram" ? "جار الإرسال..." : "رسالة اختبار تيليجرام"}</Button>
+            <Button variant="outline" onClick={async () => { try { await apiPost("/api/messaging/whatsapp/subscribe-waba", {}); toast.success("تم ربط حساب واتساب بالتطبيق — الرسائل الواردة ستصل الآن"); } catch (e: any) { toast.error(e?.message ?? "تعذر ربط حساب واتساب بالتطبيق"); } }}>ربط حساب واتساب بالتطبيق</Button>
             <Button variant="outline" disabled={testSending !== null} onClick={async () => { setTestSending("whatsapp"); try { await apiPost("/api/messaging/test-send", { channel: "whatsapp" }); toast.success("تم إرسال رسالة الاختبار إلى واتساب"); } catch (e: any) { toast.error(e?.message ?? "تعذر إرسال رسالة الاختبار إلى واتساب"); } finally { setTestSending(null); } }}>{testSending === "whatsapp" ? "جار الإرسال..." : "رسالة اختبار واتساب"}</Button>
             <p className="text-xs text-muted-foreground">{telegramWebhookInfo ? (telegramWebhookInfo.url ? <>الويبهوك الحالي: <code dir="ltr">{telegramWebhookInfo.url}</code> — تحديثات معلقة: {telegramWebhookInfo.pending_update_count}{telegramWebhookInfo.last_error_message ? <> — آخر خطأ: {telegramWebhookInfo.last_error_message}</> : null}</> : "الويبهوك غير مسجل بعد — اضغط الزر لتسجيله") : "حالة الويبهوك غير متاحة (أدخل Bot Token واحفظه أولًا)"}</p>
           </div>

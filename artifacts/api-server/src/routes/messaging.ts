@@ -195,6 +195,33 @@ router.get("/messaging/inbound", requireFounder, async (_req, res) => {
   res.json({ messages, bookingRequests });
 });
 
+// Meta does not deliver webhooks until the WhatsApp Business Account is
+// subscribed to the app (POST /{waba}/subscribed_apps) — the dashboard UI
+// does not do this for test numbers.
+router.post("/messaging/whatsapp/subscribe-waba", requireFounder, async (_req, res) => {
+  const token = (await setting("whatsapp_access_token")).trim();
+  const wabaId = (await setting("whatsapp_business_account_id")).trim();
+  if (!token || !wabaId) {
+    res.status(400).json({ error: "أدخل WhatsApp Access Token وBusiness Account ID في الإعدادات واحفظ أولاً" });
+    return;
+  }
+  const version = (await setting("whatsapp_graph_version")).trim() || "v23.0";
+  try {
+    const r = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(wabaId)}/subscribed_apps`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = (await r.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } };
+    if (!r.ok || data.success !== true) {
+      res.status(502).json({ error: data.error?.message ?? "رفضت Meta ربط الحساب بالتطبيق" });
+      return;
+    }
+    res.json({ ok: true });
+  } catch {
+    res.status(502).json({ error: "تعذر الاتصال بـ Meta" });
+  }
+});
+
 router.post("/messaging/test-send", requireFounder, async (req, res) => {
   const channel = String(req.body?.channel ?? "");
   if (channel !== "telegram" && channel !== "whatsapp") {
