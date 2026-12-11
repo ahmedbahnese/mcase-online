@@ -139,6 +139,35 @@ router.get("/messaging/telegram/webhook-info", requireFounder, async (req, res) 
   }
 });
 
+// Founder-only: send a test message to one configured channel so the founder
+// can verify outbound delivery from Settings without sending a real case.
+// Errors from Telegram/Graph are surfaced (they carry no token); network
+// failures are reported generically because the Telegram request URL embeds
+// the bot token.
+router.post("/messaging/test-send", requireFounder, async (req, res) => {
+  const channel = String(req.body?.channel ?? "");
+  if (channel !== "telegram" && channel !== "whatsapp") {
+    res.status(400).json({ error: "قناة غير معروفة — اختر telegram أو whatsapp" });
+    return;
+  }
+  const hospitalName = await setting("hospital_name") || "مستشفي الاطفال التخصصي بدمسنا";
+  const stamp = new Date().toLocaleString("ar-EG", { timeZone: "Africa/Cairo" });
+  const text = `رسالة اختبار من نظام ${hospitalName} ✅\nتم إرسالها من صفحة الإعدادات للتأكد من عمل الربط.\n${stamp}`;
+  try {
+    if (channel === "telegram") await sendTelegram(text);
+    else await sendWhatsApp(text);
+    res.json({ ok: true, channel });
+  } catch (err: any) {
+    const message = String(err?.message ?? "");
+    if (message.startsWith("إعدادات") || message.startsWith("Telegram:") || message.startsWith("WhatsApp:")) {
+      res.status(502).json({ ok: false, error: message.slice(0, 500) });
+    } else {
+      logger.warn({ err }, "Test message send failed");
+      res.status(502).json({ ok: false, error: "تعذر إرسال رسالة الاختبار — تحقق من الاتصال والإعدادات ثم حاول مرة أخرى" });
+    }
+  }
+});
+
 webhookRouter.get("/webhooks/whatsapp", async (req, res) => {
   const mode = String(req.query["hub.mode"] ?? "");
   const token = String(req.query["hub.verify_token"] ?? "");
