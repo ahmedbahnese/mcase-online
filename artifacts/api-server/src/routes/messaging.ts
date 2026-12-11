@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { logger } from "../lib/logger";
 import { db, inboundMessagesTable, outpatientBookingRequestsTable, outpatientClinicsTable, settingsTable, waitingCasesTable } from "@workspace/db";
-import { requirePageAccess } from "../middleware/auth";
+import { requireFounder, requirePageAccess } from "../middleware/auth";
 
 // C3: messaging ACTIONS live on this router, mounted behind requireAuth in
 // routes/index.ts. Webhook endpoints live on webhookRouter below, which stays
@@ -73,6 +73,70 @@ router.post("/waiting-cases/:id/assessment/send", requirePageAccess("/waiting-ca
   const results = await sendAssessmentToConfiguredChannels(caseItem);
   if (!results.whatsapp && !results.telegram) { res.status(502).json({ error: "فشل الإرسال إلى القنوات", details: results }); return; }
   res.json(results);
+});
+
+const TELEGRAM_WEBHOOK_URL = "https://mcase-online.vercel.app/api/webhooks/telegram";
+
+async function setSetting(key: string, value: string): Promise<void> {
+  const existing = await db.select({ key: settingsTable.key }).from(settingsTable).where(eq(settingsTable.key, key)).limit(1);
+  if (existing.length > 0) {
+    await db.update(settingsTable).set({ value, updatedAt: new Date() }).where(eq(settingsTable.key, key));
+  } else {
+    await db.insert(settingsTable).values({ key, value });
+  }
+}
+
+// Founder-only: register the Telegram webhook with one click. The bot token
+// is read from settings and never returned; the webhook secret is generated
+// and stored server-side when absent, and likewise never returned — it only
+// travels to Telegram as secret_token so verifyTelegramSecret can check the
+// X-Telegram-Bot-Api-Secret-Token header on incoming updates.
+router.post("/messaging/telegram/register-webhook", requireFounder, async (req, res) => {
+  const token = await setting("telegram_bot_token");
+  if (!token) { res.status(400).json({ error: "أدخل Telegram Bot Token في الإعدادات أولًا ثم سجّل الويبهوك" }); return; }
+  let secret = await setting("telegram_webhook_secret");
+  if (!secret) {
+    secret = randomBytes(32).toString("hex");
+    await setSetting("telegram_webhook_secret", secret);
+  }
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: TELEGRAM_WEBHOOK_URL, secret_token: secret }),
+    });
+    const data: any = await response.json().catch(() => ({}));
+    // 200 even when Telegram rejects (ok:false + description) — the proxy call
+    // itself succeeded and the UI shows Telegram's reason in a toast.
+    res.json({ ok: Boolean(data?.ok), description: typeof data?.description === "string" ? data.description : "" });
+  } catch (err) {
+    // Never echo the raw error: it may embed the request URL (and the token).
+    logger.warn({ err }, "Telegram setWebhook request failed");
+    res.status(502).json({ ok: false, error: "تعذر الاتصال بتيليجرام لتسجيل الويبهوك — حاول مرة أخرى" });
+  }
+});
+
+// Founder-only: current Telegram webhook status (no token/secret in response).
+router.get("/messaging/telegram/webhook-info", requireFounder, async (req, res) => {
+  const token = await setting("telegram_bot_token");
+  if (!token) { res.status(400).json({ error: "Telegram Bot Token غير مضبوط بعد" }); return; }
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${token}/getWebhookInfo`);
+    const data: any = await response.json().catch(() => ({}));
+    if (!response.ok || !data?.ok) {
+      res.status(502).json({ error: "تعذر جلب حالة ويبهوك تيليجرام" });
+      return;
+    }
+    const info = data.result ?? {};
+    res.json({
+      url: typeof info.url === "string" ? info.url : "",
+      pending_update_count: typeof info.pending_update_count === "number" ? info.pending_update_count : 0,
+      last_error_message: typeof info.last_error_message === "string" ? info.last_error_message : null,
+    });
+  } catch (err) {
+    logger.warn({ err }, "Telegram getWebhookInfo request failed");
+    res.status(502).json({ error: "تعذر الاتصال بتيليجرام — حاول مرة أخرى" });
+  }
 });
 
 webhookRouter.get("/webhooks/whatsapp", async (req, res) => {

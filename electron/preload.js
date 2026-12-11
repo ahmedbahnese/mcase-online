@@ -8,4 +8,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   savePDF: (html, title) => ipcRenderer.invoke('save-pdf', { html, title }),
   selectUpdatePackage: () => ipcRenderer.invoke('select-update-package'),
   launchUpdatePackage: (filePath) => ipcRenderer.invoke('launch-update-package', filePath),
+  // Used by error.html: reloads the configured server URL.
+  retryLoad: () => ipcRenderer.invoke('retry-load'),
 });
