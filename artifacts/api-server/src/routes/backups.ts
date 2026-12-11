@@ -23,23 +23,20 @@ const AUTO_BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
  * Settings/password material is deliberately NOT included.
  */
 async function createBackup(backupName: string) {
-  const [cases, waitingCases, departments, incidentReports, ovrReports,
-    outpatientClinics, outpatientAppointments, outpatientServices,
-    outpatientClinicExceptions, outpatientClinicDoctors,
-    outpatientBookingRequests, outpatientMessageTemplates] = await Promise.all([
-    db.select().from(medicalCasesTable),
-    db.select().from(waitingCasesTable),
-    db.select().from(departmentsTable),
-    db.select().from(incidentReportsTable),
-    db.select().from(ovrReportsTable),
-    db.select().from(outpatientClinicsTable),
-    db.select().from(outpatientAppointmentsTable),
-    db.select().from(outpatientServicesTable),
-    db.select().from(outpatientClinicExceptionsTable),
-    db.select().from(outpatientClinicDoctorsTable),
-    db.select().from(outpatientBookingRequestsTable),
-    db.select().from(outpatientMessageTemplatesTable),
-  ]);
+  // Sequential selects: 12 parallel queries exhaust the small serverless
+  // pool (max 5) against the Supabase pooler and fail intermittently.
+  const cases = await db.select().from(medicalCasesTable);
+  const waitingCases = await db.select().from(waitingCasesTable);
+  const departments = await db.select().from(departmentsTable);
+  const incidentReports = await db.select().from(incidentReportsTable);
+  const ovrReports = await db.select().from(ovrReportsTable);
+  const outpatientClinics = await db.select().from(outpatientClinicsTable);
+  const outpatientAppointments = await db.select().from(outpatientAppointmentsTable);
+  const outpatientServices = await db.select().from(outpatientServicesTable);
+  const outpatientClinicExceptions = await db.select().from(outpatientClinicExceptionsTable);
+  const outpatientClinicDoctors = await db.select().from(outpatientClinicDoctorsTable);
+  const outpatientBookingRequests = await db.select().from(outpatientBookingRequestsTable);
+  const outpatientMessageTemplates = await db.select().from(outpatientMessageTemplatesTable);
 
   const backupData = JSON.stringify({
     cases, waitingCases, departments, incidentReports, ovrReports,
