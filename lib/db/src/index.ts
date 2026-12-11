@@ -7,8 +7,11 @@ if (!databaseUrl) throw new Error("DATABASE_URL is required for mcase-online");
 
 export const pool = new Pool({
   connectionString: databaseUrl,
-  max: Number(process.env.DB_POOL_MAX ?? 5),
-  idleTimeoutMillis: 10_000,
+  // Serverless: many warm instances share Supabase's session-mode pooler
+  // (max 15 clients). One connection per instance prevents EMAXCONNSESSION
+  // exhaustion that crash-looped production on 2026-12-11.
+  max: Number(process.env.DB_POOL_MAX ?? (process.env.VERCEL ? 1 : 5)),
+  idleTimeoutMillis: 5_000,
   connectionTimeoutMillis: 10_000,
   // HOTFIX 2026-11-30: Supavisor (Supabase pooler, *.pooler.supabase.com)
   // presents a self-signed certificate chain that Node's default CA store
