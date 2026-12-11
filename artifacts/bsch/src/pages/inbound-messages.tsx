@@ -62,7 +62,7 @@ export default function InboundMessages() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiGet<{ messages: InboundMessage[]; bookingRequests: BookingRequest[] }>("/messaging/inbound");
+      const data = await apiGet<{ messages: InboundMessage[]; bookingRequests: BookingRequest[] }>("/api/messaging/inbound");
       setMessages(data.messages ?? []);
       setBookingRequests(data.bookingRequests ?? []);
     } catch {
