@@ -28,6 +28,7 @@ import OutpatientClinics from '@/pages/outpatient-clinics';
 import OutpatientReports from '@/pages/outpatient-reports';
 import PatientQueuePortal from '@/pages/patient-queue-portal';
 import HospitalSite from '@/pages/hospital-site';
+import Privacy from '@/pages/privacy';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -104,6 +105,7 @@ function Router() {
   return (
     <Switch>
       <Route path="/" component={Login} />
+      <Route path="/privacy" component={Privacy} />
       <Route path="/q/:token">{(params) => <PatientQueuePortal token={params.token} />}</Route>
       <Route path="/hospital-site"><ProtectedRoute component={HospitalSite} pageHref="/hospital-site" /></Route>
 
