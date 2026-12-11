@@ -25,16 +25,44 @@ async function assessmentText(caseItem: any) {
   return Object.entries(values).reduce((text, [key, value]) => text.replaceAll(`{{${key}}}`, value), template || fallback);
 }
 
+// WhatsApp Cloud API cannot send to groups; messages go to individual
+// numbers the founder lists in Settings (whatsapp_recipients, one per line
+// or comma-separated). Meta's test number only delivers to up to 5 verified
+// recipients; production numbers have tier-based daily unique-user limits.
+// We cap the list at 10 numbers and send sequentially, succeeding if at
+// least one delivery succeeds.
+const WHATSAPP_MAX_RECIPIENTS = 10;
+
+function normalizeWhatsAppNumber(raw: string): string | null {
+  let digits = raw.replace(/[^\d]/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  // Egyptian local format 01xxxxxxxxx -> international 201xxxxxxxxx
+  if (/^01\d{9}$/.test(digits)) digits = `20${digits.slice(1)}`;
+  return /^\d{10,15}$/.test(digits) ? digits : null;
+}
+
 async function sendWhatsApp(text: string) {
   const enabled = await setting("whatsapp_enabled");
   const token = await setting("whatsapp_access_token");
   const phoneNumberId = await setting("whatsapp_phone_number_id");
-  const groupId = await setting("whatsapp_group_id");
-  if (enabled !== "true" || !token || !phoneNumberId || !groupId) throw new Error("إعدادات WhatsApp غير مكتملة");
+  const recipientsRaw = await setting("whatsapp_recipients");
+  const recipients = [...new Set(recipientsRaw.split(/[\n,;]+/).map(normalizeWhatsAppNumber).filter((n): n is string => Boolean(n)))].slice(0, WHATSAPP_MAX_RECIPIENTS);
+  if (enabled !== "true" || !token || !phoneNumberId || recipients.length === 0) throw new Error("إعدادات WhatsApp غير مكتملة");
   const version = await setting("whatsapp_graph_version") || "v23.0";
-  const response = await fetch(`https://graph.facebook.com/${version}/${phoneNumberId}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "group", to: groupId, type: "text", text: { preview_url: false, body: text } }) });
-  if (!response.ok) throw new Error(`WhatsApp: ${await response.text()}`);
-  return response.json();
+  const sent: string[] = [];
+  const failed: string[] = [];
+  for (const to of recipients) {
+    try {
+      const response = await fetch(`https://graph.facebook.com/${version}/${phoneNumberId}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "text", text: { preview_url: false, body: text } }) });
+      if (!response.ok) throw new Error(`WhatsApp: ${await response.text()}`);
+      await response.json().catch(() => ({}));
+      sent.push(to);
+    } catch (error: any) {
+      failed.push(`${to}: ${String(error?.message ?? error).slice(0, 200)}`);
+    }
+  }
+  if (sent.length === 0) throw new Error(failed[0] ?? "WhatsApp: فشل الإرسال");
+  return { sent, failed };
 }
 
 async function sendTelegram(text: string) {
