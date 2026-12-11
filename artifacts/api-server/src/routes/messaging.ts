@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { logger } from "../lib/logger";
 import { db, inboundMessagesTable, outpatientBookingRequestsTable, outpatientClinicsTable, settingsTable, waitingCasesTable } from "@workspace/db";
 import { requireFounder, requirePageAccess } from "../middleware/auth";
@@ -172,6 +172,29 @@ router.get("/messaging/telegram/webhook-info", requireFounder, async (req, res) 
 // Errors from Telegram/Graph are surfaced (they carry no token); network
 // failures are reported generically because the Telegram request URL embeds
 // the bot token.
+// Inbound messages + extracted booking requests, founder (manager) only.
+router.get("/messaging/inbound", requireFounder, async (_req, res) => {
+  const messages = await db
+    .select({
+      id: inboundMessagesTable.id,
+      channel: inboundMessagesTable.channel,
+      senderId: inboundMessagesTable.senderId,
+      senderName: inboundMessagesTable.senderName,
+      body: inboundMessagesTable.body,
+      status: inboundMessagesTable.status,
+      createdAt: inboundMessagesTable.createdAt,
+    })
+    .from(inboundMessagesTable)
+    .orderBy(desc(inboundMessagesTable.createdAt), desc(inboundMessagesTable.id))
+    .limit(100);
+  const bookingRequests = await db
+    .select()
+    .from(outpatientBookingRequestsTable)
+    .orderBy(desc(outpatientBookingRequestsTable.createdAt), desc(outpatientBookingRequestsTable.id))
+    .limit(100);
+  res.json({ messages, bookingRequests });
+});
+
 router.post("/messaging/test-send", requireFounder, async (req, res) => {
   const channel = String(req.body?.channel ?? "");
   if (channel !== "telegram" && channel !== "whatsapp") {

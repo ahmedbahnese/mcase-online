@@ -23,6 +23,7 @@ import {
   Megaphone,
   Hospital,
   Globe2,
+  Inbox,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "sonner";
@@ -115,6 +116,7 @@ const NAV_GROUPS = [
       { name: "بحث متقدم", href: "/advanced-search", icon: Search },
       { name: "سجل الخروج", href: "/discharge-history", icon: History },
       { name: "سجل العمليات", href: "/audit-log", icon: FileOutput, founderOnly: true },
+      { name: "الرسائل الواردة", href: "/inbound-messages", icon: Inbox, founderOnly: true },
     ],
   },
   {

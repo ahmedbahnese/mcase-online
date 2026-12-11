@@ -29,6 +29,7 @@ import OutpatientReports from '@/pages/outpatient-reports';
 import PatientQueuePortal from '@/pages/patient-queue-portal';
 import HospitalSite from '@/pages/hospital-site';
 import Privacy from '@/pages/privacy';
+import InboundMessages from '@/pages/inbound-messages';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -134,6 +135,7 @@ function Router() {
       <Route path="/advanced-search"><ProtectedRoute component={Search} pageHref="/advanced-search" /></Route>
       <Route path="/discharge-history"><ProtectedRoute component={DischargeHistory} pageHref="/discharge-history" /></Route>
       <Route path="/audit-log"><ProtectedRoute component={AuditLog} founderOnly /></Route>
+      <Route path="/inbound-messages"><ProtectedRoute component={InboundMessages} founderOnly /></Route>
 
       {/* System */}
       <Route path="/backup"><ProtectedRoute component={Backup} founderOnly /></Route>
