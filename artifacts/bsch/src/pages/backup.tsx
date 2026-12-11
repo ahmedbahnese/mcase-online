@@ -16,6 +16,9 @@ export default function Backup() {
   const importRef = useRef<HTMLInputElement>(null);
   const { data: backups, isLoading, refetch } = useGetBackups();
   const createBackup = useCreateBackup();
+  const lastBackupAt = backups?.length
+    ? backups.reduce((max, b) => Math.max(max, new Date(b.createdAt).getTime()), 0)
+    : null;
 
   const handleCreate = () => {
     if (!name.trim()) {
@@ -99,7 +102,10 @@ export default function Backup() {
       <Card className="border-primary/20">
         <CardHeader>
           <CardTitle>إنشاء نسخة جديدة</CardTitle>
-          <CardDescription>يُنصح بأخذ نسخة احتياطية يومياً</CardDescription>
+          <CardDescription>
+            تُؤخذ نسخة تلقائية يومياً عند فتح هذه الصفحة إذا مرّ أكثر من ٢٤ ساعة على آخر نسخة.
+            تشمل النسخة الحالات وقسم الطوارئ والأقسام وتقارير الحوادث والوقائع والعيادات الخارجية (بدون كلمات المرور).
+          </CardDescription>
         </CardHeader>
         <CardContent className="flex gap-4 items-center">
           <div className="flex-1">
@@ -136,13 +142,18 @@ export default function Backup() {
           <Button variant="outline" className="gap-2" onClick={() => importRef.current?.click()}>
             <Upload className="h-4 w-4" /> استيراد ملف نسخة
           </Button>
-          <p className="text-xs text-destructive mt-2">الاستعادة تستبدل بيانات الحالات وقسم الطوارئ بعد تأكيد واضح.</p>
+          <p className="text-xs text-destructive mt-2">الاستعادة تستبدل بيانات الحالات وقسم الطوارئ بعد تأكيد واضح. باقي بيانات النسخة (الأقسام والتقارير والعيادات) محفوظة داخل الملف للاسترجاع اليدوي عند الحاجة.</p>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
           <CardTitle>سجل النسخ الاحتياطية</CardTitle>
+          {lastBackupAt && (
+            <CardDescription>
+              آخر نسخة: {format(new Date(lastBackupAt), "PP p", { locale: ar })}
+            </CardDescription>
+          )}
         </CardHeader>
         <CardContent className="p-0">
           <Table>

@@ -17,7 +17,6 @@ import { toast } from "sonner";
 import { apiGet, apiPost } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
-const SETTINGS_PASSWORD = "@Bahnasy";
 
 const DEPT_TYPE_OPTIONS = [
   { value: "intensive_care_high",   label: "عناية مركزة عالية" },
@@ -73,7 +72,6 @@ interface SettingsData {
   supervisors?: string;
   incident_signatories?: string;
   theme_color?: string;
-  named_passwords?: string;
   watermark_enabled?: string;
   whatsapp_enabled?: string;
   whatsapp_phone_number_id?: string;
@@ -174,6 +172,13 @@ export default function SettingsPage() {
   const [unlocked, setUnlocked] = useState(false);
   const [pwInput, setPwInput] = useState("");
   const [showPw, setShowPw] = useState(false);
+  // Verified settings password, kept in memory only for this page session and
+  // sent with sensitive saves. Never hard-coded, never persisted.
+  const [settingsPw, setSettingsPw] = useState("");
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [newSettingsPw, setNewSettingsPw] = useState("");
+  const [confirmSettingsPw, setConfirmSettingsPw] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
   const [loading, setLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -268,10 +273,12 @@ export default function SettingsPage() {
       } else {
         setIncidentSignatories([...DEFAULT_INCIDENT_SIGNATORIES]);
       }
-      if (data.named_passwords) {
-        try { setNamedPasswords(JSON.parse(data.named_passwords)); } catch { setNamedPasswords([]); }
-      }
     }).catch(() => {});
+    // Named users come from the dedicated endpoint (no passwords returned);
+    // password fields start empty = "keep the current password" on save.
+    apiGet<Omit<NamedPassword, "password">[]>("/api/settings/named-users")
+      .then(list => setNamedPasswords(list.map(u => ({ ...u, password: "" }))))
+      .catch(() => {});
     loadDepartments();
     apiGet<any[]>('/api/outpatient/templates').then(setOutpatientTemplates).catch(() => {});
   }, [unlocked]);
@@ -287,20 +294,60 @@ export default function SettingsPage() {
     if (launched?.error) toast.error(launched.error);
     else toast.success("تم قبول ملف التحديث وتشغيل المثبت؛ سيتم إغلاق BSCH الآن");
   };
-  const handleUnlock = () => {
-    if (pwInput === SETTINGS_PASSWORD) {
+  const handleUnlock = async () => {
+    if (!pwInput || unlocking) return;
+    setUnlocking(true);
+    try {
+      const res = await fetch("/api/settings/verify-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ password: pwInput }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.valid) {
+        setSettingsPw(pwInput);
+        setUnlocked(true);
+        setPwInput("");
+        toast.success("تم فتح لوحة الإعدادات");
+      } else if (data.configured === false) {
+        // No settings password exists yet — offer first-time setup instead
+        // of locking the founder out.
+        setNeedsSetup(true);
+      } else {
+        toast.error("كلمة المرور غير صحيحة");
+      }
+    } catch {
+      toast.error("تعذر التحقق من كلمة المرور — حاول مرة أخرى");
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  const handleSetupSettingsPassword = async () => {
+    if (!newSettingsPw.trim()) { toast.error("أدخل كلمة مرور جديدة"); return; }
+    if (newSettingsPw !== confirmSettingsPw) { toast.error("كلمتا المرور غير متطابقتين"); return; }
+    setUnlocking(true);
+    try {
+      // Bootstrap: with no settings password configured, the founder session
+      // alone authorizes setting the first one (server hashes it on write).
+      await apiPost("/api/settings", { key: "settings_password", value: newSettingsPw });
+      setSettingsPw(newSettingsPw);
+      setNewSettingsPw(""); setConfirmSettingsPw(""); setPwInput("");
+      setNeedsSetup(false);
       setUnlocked(true);
-      setPwInput("");
-      toast.success("تم فتح لوحة الإعدادات");
-    } else {
-      toast.error("كلمة المرور غير صحيحة");
+      toast.success("تم تعيين كلمة مرور الإعدادات وفتح اللوحة");
+    } catch (e: any) {
+      toast.error("فشل تعيين كلمة المرور: " + (e.message ?? "خطأ غير معروف"));
+    } finally {
+      setUnlocking(false);
     }
   };
 
   const saveSetting = async (key: string, value: string) => {
     setLoading(true);
     try {
-      await apiPost("/api/settings", { password: SETTINGS_PASSWORD, key, value });
+      await apiPost("/api/settings", { password: settingsPw, key, value });
       await refreshSettings();
       toast.success("تم حفظ الإعداد بنجاح");
     } catch (e: any) {
@@ -389,6 +436,12 @@ export default function SettingsPage() {
   const cancelEditUser = () => { setEditingUserIdx(null); setEditUserName(""); setEditUserPw(""); setEditUserRole("user"); setEditOutpatientRole(undefined); setEditUserStartPage("/dashboard"); setEditUserPerms([]); };
   const saveEditUser = (i: number) => {
     if (!editUserName.trim()) { toast.error("اسم المستخدم مطلوب"); return; }
+    // Passwords are never loaded into the editor, so a renamed user cannot
+    // keep the old password implicitly — require entering one.
+    if (editUserName.trim() !== namedPasswords[i].name && !editUserPw.trim()) {
+      toast.error("عند تغيير اسم المستخدم يجب إدخال كلمة مرور له");
+      return;
+    }
     const list = [...namedPasswords];
     list[i] = {
       name: editUserName.trim(),
@@ -483,24 +536,54 @@ export default function SettingsPage() {
             <div className="bg-primary/10 p-4 rounded-full w-16 h-16 mx-auto flex items-center justify-center mb-2">
               <Lock className="h-8 w-8 text-primary" />
             </div>
-            <CardTitle>أدخل كلمة مرور الإعدادات</CardTitle>
+            <CardTitle>{needsSetup ? "تعيين كلمة مرور الإعدادات" : "أدخل كلمة مرور الإعدادات"}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="relative">
-              <Input
-                type={showPw ? "text" : "password"}
-                value={pwInput}
-                onChange={e => setPwInput(e.target.value)}
-                onKeyDown={e => e.key === "Enter" && handleUnlock()}
-                placeholder="كلمة المرور"
-                dir="ltr"
-                className="pr-10"
-              />
-              <button type="button" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" onClick={() => setShowPw(!showPw)}>
-                {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-            <Button className="w-full" onClick={handleUnlock}>دخول</Button>
+            {needsSetup ? (
+              <>
+                <p className="text-sm text-muted-foreground text-center">
+                  لا توجد كلمة مرور إعدادات مضبّطة بعد. عيّن واحدة الآن — ستُطلب عند فتح الإعدادات وسجل العمليات، وستُحفظ مشفّرة على الخادم.
+                </p>
+                <Input
+                  type={showPw ? "text" : "password"}
+                  value={newSettingsPw}
+                  onChange={e => setNewSettingsPw(e.target.value)}
+                  placeholder="كلمة المرور الجديدة"
+                  dir="ltr"
+                />
+                <Input
+                  type={showPw ? "text" : "password"}
+                  value={confirmSettingsPw}
+                  onChange={e => setConfirmSettingsPw(e.target.value)}
+                  onKeyDown={e => e.key === "Enter" && handleSetupSettingsPassword()}
+                  placeholder="تأكيد كلمة المرور"
+                  dir="ltr"
+                />
+                <Button className="w-full" onClick={handleSetupSettingsPassword} disabled={unlocking || !newSettingsPw || !confirmSettingsPw}>
+                  {unlocking ? "جاري التعيين..." : "تعيين كلمة المرور والدخول"}
+                </Button>
+              </>
+            ) : (
+              <>
+                <div className="relative">
+                  <Input
+                    type={showPw ? "text" : "password"}
+                    value={pwInput}
+                    onChange={e => setPwInput(e.target.value)}
+                    onKeyDown={e => e.key === "Enter" && handleUnlock()}
+                    placeholder="كلمة المرور"
+                    dir="ltr"
+                    className="pr-10"
+                  />
+                  <button type="button" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" onClick={() => setShowPw(!showPw)}>
+                    {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                <Button className="w-full" onClick={handleUnlock} disabled={unlocking || !pwInput}>
+                  {unlocking ? "جاري التحقق..." : "دخول"}
+                </Button>
+              </>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -1098,7 +1181,7 @@ export default function SettingsPage() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2"><User className="h-4 w-4" /> كلمات مرور المستخدمين والصلاحيات</CardTitle>
           <CardDescription className="text-xs">
-            أضف مستخدمين وحدد صلاحية كل صفحة — تعديل / عرض / لا وصول — الإعدادات وسجل العمليات والنسخ الاحتياطي للمؤسس فقط
+            أضف مستخدمين وحدد صلاحية كل صفحة — تعديل / عرض / لا وصول — الإعدادات وسجل العمليات والنسخ الاحتياطي للمؤسس فقط. كلمات المرور لا تُعرض أبداً؛ اترك حقل كلمة المرور فارغاً عند التعديل للإبقاء على الحالية.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -1193,7 +1276,7 @@ export default function SettingsPage() {
                     <div className="px-3 py-2.5 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap min-w-0">
                         <span className="font-medium text-sm">{np.name}</span>
-                        <span className="text-xs text-muted-foreground">{'•'.repeat(Math.min(np.password?.length ?? 0, 8))}</span>
+                        <span className="text-xs text-muted-foreground" title="كلمة مرور محفوظة — اترك حقل التعديل فارغاً للإبقاء عليها">••••••••</span>
                         {(() => {
                           const perms = migrateUserToPagePerms(np);
                           const ec = perms.filter(p => p.access === "edit").length;

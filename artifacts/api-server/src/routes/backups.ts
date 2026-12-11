@@ -1,14 +1,94 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
-import { db, backupsTable, medicalCasesTable, waitingCasesTable } from "@workspace/db";
+import { desc, eq } from "drizzle-orm";
+import {
+  db, backupsTable, medicalCasesTable, waitingCasesTable, departmentsTable,
+  incidentReportsTable, ovrReportsTable, outpatientClinicsTable,
+  outpatientAppointmentsTable, outpatientServicesTable,
+  outpatientClinicExceptionsTable, outpatientClinicDoctorsTable,
+  outpatientBookingRequestsTable, outpatientMessageTemplatesTable,
+} from "@workspace/db";
 import { CreateBackupBody } from "@workspace/api-zod";
-import { count } from "drizzle-orm";
 import { requireFounder } from "../middleware/auth";
 import { getPagination } from "../lib/pagination";
+import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
+const AUTO_BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Snapshot the clinical/operational tables into one JSON backup row.
+ * {cases, waitingCases} keys stay first-class so restore/import of older
+ * backups keeps working; the extra tables ride along for manual recovery.
+ * Settings/password material is deliberately NOT included.
+ */
+async function createBackup(backupName: string) {
+  const [cases, waitingCases, departments, incidentReports, ovrReports,
+    outpatientClinics, outpatientAppointments, outpatientServices,
+    outpatientClinicExceptions, outpatientClinicDoctors,
+    outpatientBookingRequests, outpatientMessageTemplates] = await Promise.all([
+    db.select().from(medicalCasesTable),
+    db.select().from(waitingCasesTable),
+    db.select().from(departmentsTable),
+    db.select().from(incidentReportsTable),
+    db.select().from(ovrReportsTable),
+    db.select().from(outpatientClinicsTable),
+    db.select().from(outpatientAppointmentsTable),
+    db.select().from(outpatientServicesTable),
+    db.select().from(outpatientClinicExceptionsTable),
+    db.select().from(outpatientClinicDoctorsTable),
+    db.select().from(outpatientBookingRequestsTable),
+    db.select().from(outpatientMessageTemplatesTable),
+  ]);
+
+  const backupData = JSON.stringify({
+    cases, waitingCases, departments, incidentReports, ovrReports,
+    outpatientClinics, outpatientAppointments, outpatientServices,
+    outpatientClinicExceptions, outpatientClinicDoctors,
+    outpatientBookingRequests, outpatientMessageTemplates,
+    createdAt: new Date().toISOString(),
+  });
+  const recordCount = [cases, waitingCases, departments, incidentReports, ovrReports,
+    outpatientClinics, outpatientAppointments, outpatientServices,
+    outpatientClinicExceptions, outpatientClinicDoctors,
+    outpatientBookingRequests, outpatientMessageTemplates]
+    .reduce((sum, rows) => sum + rows.length, 0);
+
+  const [{ id: newId }] = await db.insert(backupsTable).values({
+    backupName,
+    backupData,
+    recordCount,
+  }).returning({ id: backupsTable.id });
+
+  const [backup] = await db
+    .select({
+      id: backupsTable.id,
+      backupName: backupsTable.backupName,
+      recordCount: backupsTable.recordCount,
+      createdAt: backupsTable.createdAt,
+    })
+    .from(backupsTable)
+    .where(eq(backupsTable.id, newId));
+
+  return backup;
+}
+
 router.get("/backups", requireFounder, async (req, res): Promise<void> => {
+  // Daily auto-backup: if the newest backup is older than 24h (or none
+  // exists), take one now. Best-effort — a failure must not break the list.
+  try {
+    const [newest] = await db
+      .select({ createdAt: backupsTable.createdAt })
+      .from(backupsTable)
+      .orderBy(desc(backupsTable.createdAt), desc(backupsTable.id))
+      .limit(1);
+    if (!newest || Date.now() - new Date(newest.createdAt).getTime() > AUTO_BACKUP_MAX_AGE_MS) {
+      await createBackup(`نسخة تلقائية ${new Date().toISOString().slice(0, 10)}`);
+    }
+  } catch (err) {
+    logger.warn({ err }, "Auto-backup failed; returning existing backup list");
+  }
+
   const backups = await db
     .select({
       id: backupsTable.id,
@@ -31,27 +111,7 @@ router.post("/backups", requireFounder, async (req, res): Promise<void> => {
     return;
   }
 
-  const cases = await db.select().from(medicalCasesTable);
-  const waitingCases = await db.select().from(waitingCasesTable);
-
-  const backupData = JSON.stringify({ cases, waitingCases, createdAt: new Date().toISOString() });
-  const recordCount = cases.length + waitingCases.length;
-
-  const [{ id: newId }] = await db.insert(backupsTable).values({
-    backupName: parsed.data.backupName,
-    backupData,
-    recordCount,
-  }).returning({ id: backupsTable.id });
-
-  const [backup] = await db
-    .select({
-      id: backupsTable.id,
-      backupName: backupsTable.backupName,
-      recordCount: backupsTable.recordCount,
-      createdAt: backupsTable.createdAt,
-    })
-    .from(backupsTable)
-    .where(eq(backupsTable.id, newId));
+  const backup = await createBackup(parsed.data.backupName);
 
   res.status(201).json(backup);
 });
@@ -93,14 +153,30 @@ router.delete("/backups/:id", requireFounder, async (req, res): Promise<void> =>
   res.json({ success: true });
 });
 
-function parseBackupData(value: unknown): { cases: any[]; waitingCases: any[] } {
+const EXTRA_BACKUP_KEYS = [
+  "departments", "incidentReports", "ovrReports", "outpatientClinics",
+  "outpatientAppointments", "outpatientServices", "outpatientClinicExceptions",
+  "outpatientClinicDoctors", "outpatientBookingRequests", "outpatientMessageTemplates",
+] as const;
+
+function parseBackupData(value: unknown): { cases: any[]; waitingCases: any[]; [key: string]: any } {
   const parsed = typeof value === "string" ? JSON.parse(value) : value;
   if (!parsed || typeof parsed !== "object") throw new Error("صيغة النسخة غير صالحة");
   const data = parsed as any;
   if (!Array.isArray(data.cases) || !Array.isArray(data.waitingCases)) {
     throw new Error("النسخة يجب أن تحتوي على بيانات الحالات وقسم الطوارئ");
   }
-  return { cases: data.cases, waitingCases: data.waitingCases };
+  // Carry the expanded-scope tables through import so re-importing a
+  // downloaded backup does not strip them. Restore still applies only
+  // cases + waitingCases.
+  const out: { cases: any[]; waitingCases: any[]; [key: string]: any } = {
+    cases: data.cases,
+    waitingCases: data.waitingCases,
+  };
+  for (const key of EXTRA_BACKUP_KEYS) {
+    if (Array.isArray(data[key])) out[key] = data[key];
+  }
+  return out;
 }
 
 router.post("/backups/import", requireFounder, async (req, res): Promise<void> => {
@@ -111,7 +187,7 @@ router.post("/backups/import", requireFounder, async (req, res): Promise<void> =
     const [{ id: newId }] = await db.insert(backupsTable).values({
       backupName: String(backupName || "نسخة مستوردة").slice(0, 120),
       backupData: JSON.stringify({ ...data, importedAt: new Date().toISOString() }),
-      recordCount: data.cases.length + data.waitingCases.length,
+      recordCount: Object.values(data).reduce((sum, rows) => sum + (Array.isArray(rows) ? rows.length : 0), 0),
     }).returning({ id: backupsTable.id });
 
     const [backup] = await db

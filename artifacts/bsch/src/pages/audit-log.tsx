@@ -13,7 +13,6 @@ import { LABELS, formatDateTimeAr } from "@/lib/constants";
 import { ReportWatermark } from "@/components/report-watermark";
 import { useAppSettings } from "@/contexts/settings-context";
 
-const SETTINGS_PASSWORD = "@Bahnasy";
 
 interface AuditLog {
   id: number;
@@ -191,17 +190,37 @@ export default function AuditLog() {
   const [unlocked, setUnlocked] = useState(false);
   const [pw, setPw] = useState("");
   const [showPw, setShowPw] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [deptNames, setDeptNames] = useState<Map<number, string>>(new Map());
   const [loading, setLoading] = useState(false);
   const { logo_base64, watermark_enabled } = useAppSettings();
 
-  const handleUnlock = () => {
-    if (pw === SETTINGS_PASSWORD) {
-      setUnlocked(true);
-      loadLogs();
-    } else {
-      toast.error("كلمة المرور غير صحيحة");
+  const handleUnlock = async () => {
+    if (!pw || unlocking) return;
+    setUnlocking(true);
+    try {
+      const res = await fetch("/api/settings/verify-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ password: pw }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.valid) {
+        setPw("");
+        setUnlocked(true);
+        loadLogs();
+      } else if (data.configured === false) {
+        setNeedsSetup(true);
+      } else {
+        toast.error("كلمة المرور غير صحيحة");
+      }
+    } catch {
+      toast.error("تعذر التحقق من كلمة المرور — حاول مرة أخرى");
+    } finally {
+      setUnlocking(false);
     }
   };
 
@@ -247,26 +266,36 @@ export default function AuditLog() {
 
         <Card className="border-primary/20 shadow-md">
           <CardContent className="pt-6 space-y-4">
-            <div className="space-y-2">
-              <Label>كلمة مرور الإعدادات</Label>
-              <div className="relative">
-                <Input
-                  type={showPw ? "text" : "password"}
-                  value={pw}
-                  onChange={e => setPw(e.target.value)}
-                  onKeyDown={e => e.key === "Enter" && handleUnlock()}
-                  dir="ltr"
-                  className="pr-10"
-                />
-                <button type="button" className="absolute left-3 top-2.5 text-muted-foreground"
-                  onClick={() => setShowPw(!showPw)}>
-                  {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-            <Button className="w-full" onClick={handleUnlock}>
-              <Lock className="h-4 w-4 ml-2" /> عرض السجل
-            </Button>
+            {needsSetup ? (
+              <p className="text-sm text-muted-foreground text-center">
+                لا توجد كلمة مرور إعدادات مضبّطة بعد. عيّنها أولاً من صفحة{" "}
+                <a href="/settings" className="text-primary font-medium hover:underline">الإعدادات</a>
+                {" "}ثم ارجع إلى هنا لعرض السجل.
+              </p>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <Label>كلمة مرور الإعدادات</Label>
+                  <div className="relative">
+                    <Input
+                      type={showPw ? "text" : "password"}
+                      value={pw}
+                      onChange={e => setPw(e.target.value)}
+                      onKeyDown={e => e.key === "Enter" && handleUnlock()}
+                      dir="ltr"
+                      className="pr-10"
+                    />
+                    <button type="button" className="absolute left-3 top-2.5 text-muted-foreground"
+                      onClick={() => setShowPw(!showPw)}>
+                      {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+                <Button className="w-full" onClick={handleUnlock} disabled={unlocking || !pw}>
+                  <Lock className="h-4 w-4 ml-2" /> {unlocking ? "جاري التحقق..." : "عرض السجل"}
+                </Button>
+              </>
+            )}
           </CardContent>
         </Card>
       </div>

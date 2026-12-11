@@ -60,6 +60,24 @@ router.get("/settings", async (req, res): Promise<void> => {
   res.json(map);
 });
 
+// Named users for the Settings editor (founder only). Passwords/hashes are
+// NEVER returned — the editor sends an empty password for existing users and
+// the POST /settings named_passwords merge below keeps the stored hash.
+router.get("/settings/named-users", requireFounder, async (req, res): Promise<void> => {
+  let list: Array<Record<string, unknown>> = [];
+  try {
+    const [row] = await db.select().from(settingsTable).where(eq(settingsTable.key, "named_passwords"));
+    if (row?.value) {
+      const parsed = JSON.parse(row.value);
+      if (Array.isArray(parsed)) list = parsed;
+    }
+  } catch {}
+  res.json(list.map((entry) => {
+    const { password: _password, ...rest } = entry ?? {};
+    return rest;
+  }));
+});
+
 // Update a setting (requires settings password)
 router.post("/settings", requireFounder, async (req, res): Promise<void> => {
   const { password, key, value } = req.body as { password?: string; key?: string; value?: string };
@@ -107,14 +125,29 @@ router.post("/settings", requireFounder, async (req, res): Promise<void> => {
     // empty-array save over a non-empty stored list is rejected unless the
     // caller explicitly confirms with confirmEmpty=true.
     const [existing] = await db.select().from(settingsTable).where(eq(settingsTable.key, key));
-    const existingList: unknown[] = existing?.value ? JSON.parse(existing.value) : [];
+    let existingList: Array<{ name?: string; password?: string }> = [];
+    try {
+      const parsedExisting = existing?.value ? JSON.parse(existing.value) : [];
+      if (Array.isArray(parsedExisting)) existingList = parsedExisting;
+    } catch { existingList = []; }
     if (list.length === 0 && existingList.length > 0 && (req.body as { confirmEmpty?: boolean }).confirmEmpty !== true) {
       res.status(400).json({ error: "رفض مسح كل المستخدمين المسمّين دفعة واحدة — أعد المحاولة مع confirmEmpty=true للتأكيد" });
       return;
     }
+    // Merge: the editor no longer receives passwords, so an entry with an
+    // empty/missing password keeps the stored password/hash for the same
+    // name. A brand-new (or renamed) user must arrive with a password.
+    const existingByName = new Map(existingList.map(e => [e?.name, e?.password]));
     for (const entry of list) {
-      if (typeof entry?.password === "string" && entry.password && !isHashedPassword(entry.password)) {
-        entry.password = await hashPassword(entry.password);
+      if (typeof entry?.password === "string" && entry.password) {
+        if (!isHashedPassword(entry.password)) {
+          entry.password = await hashPassword(entry.password);
+        }
+      } else if (existingByName.has(entry?.name)) {
+        entry.password = existingByName.get(entry.name) ?? "";
+      } else {
+        res.status(400).json({ error: `كلمة المرور مطلوبة للمستخدم الجديد "${entry?.name ?? ""}"` });
+        return;
       }
     }
     storedValue = JSON.stringify(list);
@@ -131,13 +164,15 @@ router.post("/settings", requireFounder, async (req, res): Promise<void> => {
   res.json({ success: true });
 });
 
-// Verify settings password
+// Verify settings password. On failure, `configured` tells the UI whether a
+// settings password exists at all: false → offer first-time setup (the
+// bootstrap exception in POST /settings) instead of a dead-end lockout.
 router.post("/settings/verify-password", requireFounder, async (req, res): Promise<void> => {
   const { password } = req.body as { password?: string };
   if (await verifySettingsPassword(password)) {
-    res.json({ valid: true });
+    res.json({ valid: true, configured: true });
   } else {
-    res.status(401).json({ valid: false, error: "كلمة المرور غير صحيحة" });
+    res.status(401).json({ valid: false, configured: await isSettingsPasswordConfigured(), error: "كلمة المرور غير صحيحة" });
   }
 });
 
