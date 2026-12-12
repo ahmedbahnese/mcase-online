@@ -21,7 +21,6 @@ import {
   ShieldCheck,
   Bell,
   Megaphone,
-  Hospital,
   Globe2,
   Inbox,
 } from "lucide-react";
@@ -93,8 +92,6 @@ const NAV_GROUPS = [
       { name: "لوحة التحكم", href: "/dashboard", icon: Activity },
       { name: "إضافة حالة", href: "/add-case", icon: ListPlus },
       { name: "قسم الطوارئ", href: "/waiting-cases", icon: Users },
-      { name: "العيادات الخارجية", href: "/outpatient-clinics", icon: Hospital },
-      { name: "تقارير الحجوزات", href: "/outpatient-reports", icon: ClipboardList },
       { name: "موقع المستشفى والخدمات", href: "/hospital-site", icon: Globe2 },
       { name: "التنفس الصناعي", href: "/artificial-respiration", icon: Wind },
     ],

@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, ilike, ne, or } from "drizzle-orm";
 import { logger } from "../lib/logger";
-import { db, inboundMessagesTable, outpatientBookingRequestsTable, outpatientClinicsTable, settingsTable, waitingCasesTable } from "@workspace/db";
+import { db, auditLogsTable, departmentsTable, inboundMessagesTable, medicalCasesTable, settingsTable, waitingCasesTable } from "@workspace/db";
 import { requireFounder, requirePageAccess } from "../middleware/auth";
 
 // C3: messaging ACTIONS live on this router, mounted behind requireAuth in
@@ -73,17 +73,6 @@ async function sendTelegram(text: string) {
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text }) });
   if (!response.ok) throw new Error(`Telegram: ${await response.text()}`);
   return response.json();
-}
-
-function extractBookingRequest(text: string, clinics: any[]) {
-  const lower = text.toLocaleLowerCase();
-  const clinic = clinics.find(c => lower.includes(String(c.name).toLocaleLowerCase()) || (c.specialty && lower.includes(String(c.specialty).toLocaleLowerCase())));
-  const phone = text.match(/(?:01|\+?20\s?1)\d[\s-]?\d{8,}/)?.[0]?.replace(/[\s-]/g, "") ?? null;
-  const age = text.match(/(?:العمر|السن)\s*[:：]?\s*(\d+)/)?.[1] ?? null;
-  const name = text.match(/(?:الاسم|اسمي)\s*[:：]?\s*([^،,\n]+)/)?.[1]?.trim() ?? null;
-  const extracted = { patientName: name, age, phone, clinicId: clinic?.id ?? null, clinicName: clinic?.name ?? null, serviceType: null, requestedDay: text.match(/(الأحد|الاثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت)/)?.[1] ?? null };
-  const missingFields = Object.entries(extracted).filter(([key, value]) => ["patientName", "phone", "clinicId"].includes(key) && !value).map(([key]) => key);
-  return { extracted, missingFields };
 }
 
 export async function sendAssessmentToConfiguredChannels(caseItem: any) {
@@ -172,7 +161,7 @@ router.get("/messaging/telegram/webhook-info", requireFounder, async (req, res) 
 // Errors from Telegram/Graph are surfaced (they carry no token); network
 // failures are reported generically because the Telegram request URL embeds
 // the bot token.
-// Inbound messages + extracted booking requests, founder (manager) only.
+// Inbound messages, founder (manager) only.
 router.get("/messaging/inbound", requireFounder, async (_req, res) => {
   const messages = await db
     .select({
@@ -187,12 +176,7 @@ router.get("/messaging/inbound", requireFounder, async (_req, res) => {
     .from(inboundMessagesTable)
     .orderBy(desc(inboundMessagesTable.createdAt), desc(inboundMessagesTable.id))
     .limit(100);
-  const bookingRequests = await db
-    .select()
-    .from(outpatientBookingRequestsTable)
-    .orderBy(desc(outpatientBookingRequestsTable.createdAt), desc(outpatientBookingRequestsTable.id))
-    .limit(100);
-  res.json({ messages, bookingRequests });
+  res.json({ messages });
 });
 
 // Meta does not deliver webhooks until the WhatsApp Business Account is
@@ -245,6 +229,352 @@ router.post("/messaging/test-send", requireFounder, async (req, res) => {
     }
   }
 });
+
+// ─── AI staff chat assistant (manager / booking officer only) ──────────────
+// Allowlisted staff chat with the bot on WhatsApp/Telegram and can request
+// anything the site does: reports/queries execute immediately and the result
+// is sent back in the same chat; mutations need a summary + explicit
+// confirmation message first. Non-staff messages are recorded, never answered.
+type StaffActionType =
+  | "occupancy_report" | "daily_summary" | "list_emergency_cases"
+  | "list_department_cases" | "search_patient" | "recent_discharges" | "list_departments"
+  | "add_emergency_case" | "add_inpatient_case" | "transfer_case"
+  | "discharge_case" | "edit_case" | "delete_waiting_case";
+const READ_ACTIONS: StaffActionType[] = ["occupancy_report", "daily_summary", "list_emergency_cases", "list_department_cases", "search_patient", "recent_discharges", "list_departments"];
+const ALL_ACTIONS: StaffActionType[] = [...READ_ACTIONS, "add_emergency_case", "add_inpatient_case", "transfer_case", "discharge_case", "edit_case", "delete_waiting_case"];
+interface PendingAction { type: StaffActionType; fields: Record<string, string> }
+interface StaffChatState { history: { role: string; text: string }[]; pendingAction: PendingAction | null; updatedAt: string }
+
+const CARE_TYPES = ["intensive_care_high", "intensive_care_medium", "picu", "incubator", "internal"];
+const DISCHARGE_REASONS = ["improved", "request", "transferred", "death", "internal_transfer"];
+const CONFIRM_RE = /^(نعم|ايوه|أيوه|اه|آه|نفذ|نفّذ|أكد|اكد|تمام نفذ|موافق|ok|yes)[\s.!،]*$/i;
+const CANCEL_RE = /^(لا|لأ|الغي|ألغي|إلغاء|الغاء|cancel)[\s.!،]*$/i;
+const PENDING_TTL_MS = 30 * 60 * 1000;
+const STATUS_AR: Record<string, string> = { active: "نشطة", recovering: "تحسن", critical: "حرجة", discharged: "خرجت", waiting: "في الانتظار", admitted: "تم الدخول", cancelled: "ملغاة" };
+const REASON_AR: Record<string, string> = { improved: "تحسن", request: "بناء على طلب الأهل", transferred: "تحويل خارجي", death: "وفاة", internal_transfer: "تحويل داخلي", unauthorized: "خروج دون إذن" };
+
+async function sendWhatsAppTo(to: string, text: string) {
+  const token = await setting("whatsapp_access_token");
+  const phoneNumberId = await setting("whatsapp_phone_number_id");
+  if (!token || !phoneNumberId) throw new Error("إعدادات WhatsApp غير مكتملة");
+  const version = await setting("whatsapp_graph_version") || "v23.0";
+  const response = await fetch(`https://graph.facebook.com/${version}/${phoneNumberId}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "text", text: { preview_url: false, body: text } }) });
+  if (!response.ok) throw new Error(`WhatsApp: ${await response.text()}`);
+}
+
+async function sendTelegramTo(chatId: string, text: string) {
+  const token = await setting("telegram_bot_token");
+  if (!token) throw new Error("إعدادات Telegram غير مكتملة");
+  const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text }) });
+  if (!response.ok) throw new Error(`Telegram: ${await response.text()}`);
+}
+
+async function loadStaffChat(key: string): Promise<StaffChatState> {
+  try {
+    const raw = await setting(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.history)) {
+        const state = parsed as StaffChatState;
+        if (state.pendingAction && Date.now() - new Date(state.updatedAt).getTime() > PENDING_TTL_MS) state.pendingAction = null;
+        return state;
+      }
+    }
+  } catch {}
+  return { history: [], pendingAction: null, updatedAt: new Date().toISOString() };
+}
+
+async function auditStaff(action: string, entityType: string, entityId: number | null, entityName: string, details: unknown, senderLabel: string) {
+  await db.insert(auditLogsTable).values({ action, entityType, entityId, entityName, details: JSON.stringify(details ?? {}), performedBy: `مساعد ذكاء اصطناعي - ${senderLabel}` });
+}
+
+async function findDepartment(nameRaw: string) {
+  const departments = await db.select().from(departmentsTable);
+  const name = String(nameRaw ?? "").trim();
+  const dept = departments.find(d => d.name.trim() === name)
+    ?? departments.find(d => name && (d.name.includes(name) || name.includes(d.name)));
+  return { dept, departments };
+}
+
+/** Resolve an inpatient case by id or unique active patient name. */
+async function resolveCase(f: Record<string, string>) {
+  const id = parseInt(String(f.caseId ?? ""), 10);
+  if (Number.isFinite(id) && id > 0) {
+    const [row] = await db.select().from(medicalCasesTable).where(eq(medicalCasesTable.id, id));
+    if (!row) throw new Error(`لا توجد حالة برقم ${id}`);
+    return row;
+  }
+  const name = String(f.patientName ?? "").trim();
+  if (!name) throw new Error("حدد اسم المريض أو رقم الحالة");
+  const rows = await db.select().from(medicalCasesTable)
+    .where(and(ilike(medicalCasesTable.patientName, `%${name}%`), ne(medicalCasesTable.status, "discharged")));
+  if (rows.length === 0) throw new Error(`لا توجد حالة نشطة باسم «${name}»`);
+  if (rows.length > 1) throw new Error(`يوجد ${rows.length} حالات مطابقة: ${rows.map(r => `${r.patientName} (رقم ${r.id})`).join("، ")} — حدد رقم الحالة`);
+  return rows[0];
+}
+
+async function resolveWaitingCase(f: Record<string, string>) {
+  const id = parseInt(String(f.caseId ?? ""), 10);
+  if (Number.isFinite(id) && id > 0) {
+    const [row] = await db.select().from(waitingCasesTable).where(eq(waitingCasesTable.id, id));
+    if (!row) throw new Error(`لا توجد حالة طوارئ برقم ${id}`);
+    return row;
+  }
+  const name = String(f.patientName ?? "").trim();
+  if (!name) throw new Error("حدد اسم المريض أو رقم حالة الطوارئ");
+  const rows = await db.select().from(waitingCasesTable)
+    .where(and(ilike(waitingCasesTable.patientName, `%${name}%`), eq(waitingCasesTable.status, "waiting")));
+  if (rows.length === 0) throw new Error(`لا توجد حالة في الطوارئ باسم «${name}»`);
+  if (rows.length > 1) throw new Error(`يوجد ${rows.length} حالات مطابقة: ${rows.map(r => `${r.patientName} (رقم ${r.id})`).join("، ")} — حدد رقم الحالة`);
+  return rows[0];
+}
+
+const cairoDay = (d: Date | null | undefined) => d ? d.toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) : "";
+const fmtDate = (d: Date | null | undefined) => d ? d.toLocaleDateString("ar-EG", { timeZone: "Africa/Cairo" }) : "—";
+
+async function runReadAction(action: PendingAction): Promise<string> {
+  const f = action.fields ?? {};
+  if (action.type === "list_departments" || action.type === "occupancy_report") {
+    const departments = await db.select().from(departmentsTable);
+    const active = await db.select({ departmentId: medicalCasesTable.departmentId, status: medicalCasesTable.status }).from(medicalCasesTable).where(ne(medicalCasesTable.status, "discharged"));
+    const waiting = await db.select({ id: waitingCasesTable.id }).from(waitingCasesTable).where(eq(waitingCasesTable.status, "waiting"));
+    const counts = new Map<number, number>();
+    for (const c of active) counts.set(c.departmentId, (counts.get(c.departmentId) ?? 0) + 1);
+    const lines = departments.map(d => {
+      const n = counts.get(d.id) ?? 0;
+      const pct = d.capacity > 0 ? Math.round((n / d.capacity) * 100) : 0;
+      return `• ${d.name}: ${n} من ${d.capacity} سرير (${pct}٪) — متاح ${Math.max(d.capacity - n, 0)}`;
+    });
+    return `📊 بيان الإشغال\n${lines.join("\n") || "لا توجد أقسام مسجلة"}\n• قسم الطوارئ: ${waiting.length} حالة في الانتظار`;
+  }
+  if (action.type === "daily_summary") {
+    const today = cairoDay(new Date());
+    const cases = await db.select({ admissionDate: medicalCasesTable.admissionDate, dischargeDate: medicalCasesTable.dischargeDate, status: medicalCasesTable.status }).from(medicalCasesTable);
+    const waiting = await db.select({ createdAt: waitingCasesTable.createdAt, status: waitingCasesTable.status }).from(waitingCasesTable);
+    const admissions = cases.filter(c => cairoDay(c.admissionDate) === today).length;
+    const discharges = cases.filter(c => c.status === "discharged" && cairoDay(c.dischargeDate) === today).length;
+    const active = cases.filter(c => c.status !== "discharged").length;
+    const emergencyToday = waiting.filter(w => cairoDay(w.createdAt) === today).length;
+    const emergencyWaiting = waiting.filter(w => w.status === "waiting").length;
+    return `🗓️ ملخص اليوم (${fmtDate(new Date())})\n• دخول جديد: ${admissions}\n• خروج: ${discharges}\n• حالات نشطة بالأقسام: ${active}\n• حالات طوارئ وصلت اليوم: ${emergencyToday}\n• في انتظار الطوارئ الآن: ${emergencyWaiting}`;
+  }
+  if (action.type === "list_emergency_cases") {
+    const rows = await db.select().from(waitingCasesTable).where(eq(waitingCasesTable.status, "waiting")).orderBy(desc(waitingCasesTable.createdAt)).limit(30);
+    if (!rows.length) return "قسم الطوارئ: لا توجد حالات في الانتظار حاليًا.";
+    return `🚑 حالات قسم الطوارئ (${rows.length})\n${rows.map((r, i) => `${i + 1}. ${r.patientName}${r.age ? ` — السن ${r.age}` : ""}${r.diagnosis ? ` — ${r.diagnosis}` : ""} (رقم ${r.id})`).join("\n")}`;
+  }
+  if (action.type === "list_department_cases") {
+    const { dept, departments } = await findDepartment(f.departmentName);
+    if (!dept) throw new Error(`القسم غير محدد أو غير موجود. الأقسام: ${departments.map(d => d.name).join("، ")}`);
+    const rows = await db.select().from(medicalCasesTable)
+      .where(and(eq(medicalCasesTable.departmentId, dept.id), ne(medicalCasesTable.status, "discharged")))
+      .orderBy(desc(medicalCasesTable.admissionDate)).limit(50);
+    if (!rows.length) return `قسم ${dept.name}: لا توجد حالات نشطة حاليًا (السعة ${dept.capacity}).`;
+    return `🏥 حالات قسم ${dept.name} (${rows.length} من ${dept.capacity})\n${rows.map((r, i) => `${i + 1}. ${r.patientName}${r.age ? ` — السن ${r.age}` : ""}${r.diagnosis ? ` — ${r.diagnosis}` : ""} — ${STATUS_AR[r.status] ?? r.status} (رقم ${r.id})`).join("\n")}`;
+  }
+  if (action.type === "search_patient") {
+    const q = String(f.query ?? f.patientName ?? f.fileNumber ?? "").trim();
+    if (!q) throw new Error("حدد اسم المريض أو رقم الملف للبحث");
+    const departments = await db.select().from(departmentsTable);
+    const deptName = new Map(departments.map(d => [d.id, d.name]));
+    const rows = await db.select().from(medicalCasesTable)
+      .where(or(ilike(medicalCasesTable.patientName, `%${q}%`), eq(medicalCasesTable.fileNumber, q)))
+      .orderBy(desc(medicalCasesTable.createdAt)).limit(10);
+    const waiting = await db.select().from(waitingCasesTable)
+      .where(or(ilike(waitingCasesTable.patientName, `%${q}%`), eq(waitingCasesTable.fileNumber, q)))
+      .orderBy(desc(waitingCasesTable.createdAt)).limit(10);
+    if (!rows.length && !waiting.length) return `لا توجد نتائج عن «${q}».`;
+    const parts: string[] = [`🔎 نتائج البحث عن «${q}»`];
+    for (const r of rows) parts.push(`• ${r.patientName} — قسم ${deptName.get(r.departmentId) ?? "غير محدد"} — ${STATUS_AR[r.status] ?? r.status}${r.diagnosis ? ` — ${r.diagnosis}` : ""}${r.fileNumber ? ` — ملف ${r.fileNumber}` : ""} — دخول ${fmtDate(r.admissionDate)} (رقم ${r.id})`);
+    for (const r of waiting) parts.push(`• ${r.patientName} — قسم الطوارئ — ${STATUS_AR[r.status] ?? r.status}${r.diagnosis ? ` — ${r.diagnosis}` : ""} (رقم ${r.id})`);
+    return parts.join("\n");
+  }
+  if (action.type === "recent_discharges") {
+    const departments = await db.select().from(departmentsTable);
+    const deptName = new Map(departments.map(d => [d.id, d.name]));
+    const rows = await db.select().from(medicalCasesTable)
+      .where(eq(medicalCasesTable.status, "discharged"))
+      .orderBy(desc(medicalCasesTable.dischargeDate)).limit(20);
+    if (!rows.length) return "لا توجد حالات خروج مسجلة.";
+    return `📤 آخر حالات الخروج (${rows.length})\n${rows.map((r, i) => `${i + 1}. ${r.patientName} — قسم ${deptName.get(r.departmentId) ?? "غير محدد"} — خرج ${fmtDate(r.dischargeDate)} — السبب: ${REASON_AR[r.dischargeReason ?? ""] ?? r.dischargeReason ?? "غير محدد"}`).join("\n")}`;
+  }
+  throw new Error("إجراء غير مدعوم");
+}
+
+async function executeMutation(action: PendingAction, senderLabel: string): Promise<string> {
+  const f = action.fields ?? {};
+  const patientName = String(f.patientName ?? "").trim();
+  if (action.type === "add_emergency_case") {
+    if (!patientName) throw new Error("اسم المريض مطلوب للتنفيذ");
+    const careType = CARE_TYPES.includes(f.careType) ? f.careType : "internal";
+    const [row] = await db.insert(waitingCasesTable).values({
+      patientName, age: f.age || null, diagnosis: f.diagnosis || null,
+      parentPhone: f.parentPhone || null, nationalId: f.nationalId || null,
+      address: f.address || null, notes: f.notes || null,
+      careType: careType as any, section: "reception", status: "waiting",
+    }).returning({ id: waitingCasesTable.id });
+    await auditStaff("إضافة لقسم الطوارئ", "waiting_case", row.id, patientName, f, senderLabel);
+    return `تمت إضافة حالة «${patientName}» إلى قسم الطوارئ بنجاح ✅ (رقم الحالة ${row.id})`;
+  }
+  if (action.type === "add_inpatient_case") {
+    if (!patientName) throw new Error("اسم المريض مطلوب للتنفيذ");
+    const { dept, departments } = await findDepartment(f.departmentName);
+    if (!dept) throw new Error(`القسم «${f.departmentName || "غير محدد"}» غير موجود. الأقسام المتاحة: ${departments.map(d => d.name).join("، ")}`);
+    const caseType = CARE_TYPES.includes(f.careType) ? f.careType
+      : CARE_TYPES.includes(dept.departmentType) ? dept.departmentType : "internal";
+    const [row] = await db.insert(medicalCasesTable).values({
+      patientName, departmentId: dept.id, age: f.age || null, diagnosis: f.diagnosis || null,
+      parentPhone: f.parentPhone || null, nationalId: f.nationalId || null, notes: f.notes || null,
+      caseType: caseType as any, status: "active",
+    }).returning({ id: medicalCasesTable.id });
+    await auditStaff("إضافة حالة", "medical_case", row.id, patientName, { ...f, departmentName: dept.name }, senderLabel);
+    return `تم حجز دخول «${patientName}» في قسم ${dept.name} بنجاح ✅ (رقم الحالة ${row.id})`;
+  }
+  if (action.type === "transfer_case") {
+    const row = await resolveCase(f);
+    const { dept, departments } = await findDepartment(f.departmentName);
+    if (!dept) throw new Error(`القسم المستهدف غير موجود. الأقسام المتاحة: ${departments.map(d => d.name).join("، ")}`);
+    const from = departments.find(d => d.id === row.departmentId)?.name ?? "قسمه الحالي";
+    await db.update(medicalCasesTable).set({ departmentId: dept.id, updatedAt: new Date() }).where(eq(medicalCasesTable.id, row.id));
+    await auditStaff("تعديل حالة", "medical_case", row.id, row.patientName, { transferFrom: from, transferTo: dept.name }, senderLabel);
+    return `تم نقل «${row.patientName}» من ${from} إلى قسم ${dept.name} ✅`;
+  }
+  if (action.type === "discharge_case") {
+    const row = await resolveCase(f);
+    const reason = DISCHARGE_REASONS.includes(f.dischargeReason) ? f.dischargeReason : null;
+    if (!reason) throw new Error("سبب الخروج مطلوب: تحسن، بناء على طلب الأهل، تحويل خارجي، تحويل داخلي، أو وفاة");
+    await db.update(medicalCasesTable).set({ status: "discharged", dischargeReason: reason, dischargeDate: new Date(), transferDestination: f.transferDestination || null, updatedAt: new Date() }).where(eq(medicalCasesTable.id, row.id));
+    await auditStaff("تسجيل خروج", "medical_case", row.id, row.patientName, { dischargeReason: reason }, senderLabel);
+    return `تم تسجيل خروج «${row.patientName}» ✅ — السبب: ${REASON_AR[reason]}`;
+  }
+  if (action.type === "edit_case") {
+    const row = await resolveCase(f);
+    const editable = ["diagnosis", "parentPhone", "notes", "age", "symptoms", "treatment", "parentName", "nationalId", "fileNumber"] as const;
+    const updates: Record<string, unknown> = { updatedAt: new Date() };
+    for (const field of editable) if (f[field] !== undefined && String(f[field]).trim() !== "") updates[field] = String(f[field]).trim();
+    if (Object.keys(updates).length === 1) throw new Error("لا توجد تعديلات محددة للحالة");
+    await db.update(medicalCasesTable).set(updates as any).where(eq(medicalCasesTable.id, row.id));
+    await auditStaff("تعديل حالة", "medical_case", row.id, row.patientName, updates, senderLabel);
+    return `تم تعديل بيانات «${row.patientName}» ✅`;
+  }
+  if (action.type === "delete_waiting_case") {
+    const row = await resolveWaitingCase(f);
+    await db.delete(waitingCasesTable).where(eq(waitingCasesTable.id, row.id));
+    await auditStaff("حذف حالة طوارئ", "waiting_case", row.id, row.patientName, f, senderLabel);
+    return `تم حذف حالة «${row.patientName}» من قسم الطوارئ ✅`;
+  }
+  throw new Error("إجراء غير مدعوم");
+}
+
+async function callGemini(apiKey: string, systemPrompt: string, history: { role: string; text: string }[], userText: string): Promise<any> {
+  const contents = [
+    ...history.slice(-12).map(h => ({ role: h.role === "assistant" ? "model" : "user", parts: [{ text: h.text }] })),
+    { role: "user", parts: [{ text: userText }] },
+  ];
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt }] }, contents, generationConfig: { temperature: 0.2, responseMimeType: "application/json" } }),
+  });
+  if (!response.ok) throw new Error(`Gemini HTTP ${response.status}`);
+  const data: any = await response.json();
+  const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
+  return JSON.parse(text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+}
+
+async function runStaffAssistant(opts: { channel: "whatsapp" | "telegram"; senderId: string; senderName: string | null; body: string; inboundId: number | null }) {
+  const { channel, senderId, body } = opts;
+  if ((await setting("ai_assistant_enabled")) !== "true") return;
+  const apiKey = (await setting("gemini_api_key")).trim();
+  if (!apiKey) return;
+  // Allowlist check — non-staff: record only, never reply or execute.
+  if (channel === "whatsapp") {
+    const staff = (await setting("staff_whatsapp_numbers")).split(/[\n,;]+/).map(normalizeWhatsAppNumber).filter(Boolean);
+    if (!staff.includes(normalizeWhatsAppNumber(senderId) ?? "")) return;
+  } else {
+    const staff = (await setting("staff_telegram_ids")).split(/[\n,;]+/).map(s => s.trim()).filter(Boolean);
+    if (!staff.includes(senderId)) return;
+  }
+  const reply = async (text: string) => {
+    if (channel === "whatsapp") await sendWhatsAppTo(senderId, text);
+    else await sendTelegramTo(senderId, text);
+  };
+  const stateKey = `staff_chat:${channel}:${senderId}`;
+  const state = await loadStaffChat(stateKey);
+  const senderLabel = opts.senderName ? `${opts.senderName} (${senderId})` : senderId;
+  let replyText = "";
+  let executed = false;
+  try {
+    if (CANCEL_RE.test(body.trim()) && state.pendingAction) {
+      state.pendingAction = null;
+      replyText = "تم إلغاء الطلب. ابعت طلب جديد في أي وقت.";
+    } else {
+      const departments = await db.select({ name: departmentsTable.name }).from(departmentsTable);
+      const systemPrompt = [
+        "أنت مساعد ذكاء اصطناعي لمدير مستشفى أطفال وموظف الحجز، تنفذ أي طلب يخص نظام المستشفى من المحادثة وترسل النتيجة في نفس المحادثة. تتحدث العربية بإيجاز ووضوح. المستخدم موظف مخوّل وليس مريضًا.",
+        `الأقسام الداخلية المتاحة: ${departments.map(d => d.name).join("، ") || "لا توجد"}.`,
+        "إجراءات القراءة والتقارير (تُنفذ فورًا، ضعها في pendingAction مع execute=true):",
+        "- occupancy_report: بيان إشغال كل قسم. لا حقول.",
+        "- daily_summary: ملخص اليوم (دخول/خروج/طوارئ). لا حقول.",
+        "- list_emergency_cases: حالات قسم الطوارئ الحالية. لا حقول.",
+        "- list_department_cases: حالات قسم معين. الحقول: departmentName (مطلوب).",
+        "- search_patient: بحث عن مريض. الحقول: query (الاسم أو رقم الملف، مطلوب).",
+        "- recent_discharges: آخر حالات الخروج. لا حقول.",
+        "- list_departments: قائمة الأقسام والإشغال. لا حقول.",
+        "إجراءات التعديل (لا تُنفذ إلا بعد ملخص وسؤال «أنفذ؟» ثم تأكيد صريح من المستخدم في رسالة لاحقة):",
+        "- add_emergency_case: إضافة حالة لقسم الطوارئ. الحقول: patientName (مطلوب)، age، diagnosis، parentPhone، nationalId، address، careType (intensive_care_high عناية مركزة / picu عناية أطفال / incubator حضانة / internal داخلي).",
+        "- add_inpatient_case: حجز دخول لقسم داخلي. الحقول: patientName وdepartmentName (مطلوبان، اسم القسم حرفيًا من القائمة)، age، diagnosis، parentPhone، nationalId، notes.",
+        "- transfer_case: نقل حالة بين الأقسام. الحقول: patientName أو caseId، وdepartmentName (القسم المستهدف).",
+        "- discharge_case: تسجيل خروج. الحقول: patientName أو caseId، وdischargeReason (improved تحسن / request طلب الأهل / transferred تحويل خارجي / internal_transfer تحويل داخلي / death وفاة)، وtransferDestination اختياري.",
+        "- edit_case: تعديل بيانات حالة. الحقول: patientName أو caseId، وأي من diagnosis/parentPhone/notes/age/symptoms/treatment/parentName/nationalId/fileNumber بالقيم الجديدة.",
+        "- delete_waiting_case: حذف حالة من قسم الطوارئ. الحقول: patientName أو caseId.",
+        "اجمع الحقول الناقصة بسؤال أو سؤالين في كل مرة مع الاحتفاظ بما جُمع في pendingAction.fields. عند اكتمال إجراء تعديل اعرض ملخصًا واضحًا واسأل «أنفذ؟» مع execute=false.",
+        "لا تضع execute=true لإجراء تعديل إلا إذا كان هناك pendingAction سابق والمستخدم أكّد صراحة في رسالته الحالية (نعم/نفذ/أكد)، وعندها أعد نفس pendingAction.",
+        "إذا ألغى المستخدم اجعل pendingAction=null. إذا طلب شيئًا غير مدعوم اشرح بإيجاز ما تستطيع فعله من القائمة أعلاه واجعل pendingAction=null.",
+        "لا تكشف أي إعدادات أو مفاتيح أو أسرار. لا تدّعِ تنفيذًا لم يحدث؛ نتائج التقارير يولّدها النظام.",
+        `الإجراء المعلّق حاليًا: ${state.pendingAction ? JSON.stringify(state.pendingAction) : "لا يوجد"}`,
+        'ردك JSON صارم فقط: {"reply":"نص الرد بالعربية","pendingAction":{"type":"...","fields":{}} أو null,"execute":false}',
+      ].join("\n");
+      const ai = await callGemini(apiKey, systemPrompt, state.history, body);
+      const aiReply = typeof ai?.reply === "string" && ai.reply.trim() ? ai.reply.trim() : "";
+      const aiPending: PendingAction | null = ai?.pendingAction && ALL_ACTIONS.includes(ai.pendingAction.type)
+        ? { type: ai.pendingAction.type, fields: (ai.pendingAction.fields && typeof ai.pendingAction.fields === "object") ? ai.pendingAction.fields : {} }
+        : null;
+      const userConfirmed = CONFIRM_RE.test(body.trim());
+      if (ai?.execute === true && userConfirmed && state.pendingAction && !READ_ACTIONS.includes(state.pendingAction.type)) {
+        // Execute the previously summarised action, not a new one from this turn.
+        replyText = await executeMutation(state.pendingAction, senderLabel);
+        executed = true;
+        state.pendingAction = null;
+        try { await sendTelegram(`🤖 مساعد الذكاء الاصطناعي (${senderLabel}):\n${replyText}`); } catch {}
+      } else if (aiPending && READ_ACTIONS.includes(aiPending.type) && !state.pendingAction) {
+        replyText = await runReadAction(aiPending);
+        state.pendingAction = null;
+      } else {
+        state.pendingAction = aiPending && !READ_ACTIONS.includes(aiPending.type) ? aiPending : null;
+        replyText = aiReply || "تمام، كمّل البيانات المطلوبة.";
+      }
+    }
+  } catch (err: any) {
+    logger.warn({ err }, "Staff AI assistant failed");
+    // Validation errors from execute/read are safe Arabic messages for staff;
+    // anything else gets a generic apology and nothing is executed.
+    const msg = String(err?.message ?? "");
+    replyText = /[\u0600-\u06FF]/.test(msg) && !/Gemini|WhatsApp:|Telegram:/.test(msg)
+      ? `لم يتم التنفيذ: ${msg}`
+      : "عذرًا، حدث خطأ ولم يتم تنفيذ أي إجراء. حاول مرة أخرى بعد قليل.";
+    executed = false;
+  }
+  state.history = [...state.history, { role: "user", text: body }, { role: "assistant", text: replyText }].slice(-20);
+  state.updatedAt = new Date().toISOString();
+  try { await setSetting(stateKey, JSON.stringify(state)); } catch (err) { logger.warn({ err }, "Staff chat state save failed"); }
+  try { await reply(replyText); } catch (err) { logger.warn({ err }, "Staff assistant reply send failed"); }
+  if (opts.inboundId) {
+    try {
+      await db.update(inboundMessagesTable).set({ status: executed ? "assistant_executed" : "assistant_replied" }).where(eq(inboundMessagesTable.id, opts.inboundId));
+    } catch {}
+  }
+}
 
 webhookRouter.get("/webhooks/whatsapp", async (req, res) => {
   const mode = String(req.query["hub.mode"] ?? "");
@@ -318,10 +648,9 @@ webhookRouter.post("/webhooks/whatsapp", async (req, res) => {
   const messages = payload.entry?.flatMap((entry: any) => entry.changes ?? []).flatMap((change: any) => change.value?.messages ?? []) ?? [];
   for (const message of messages) {
     const body = message.text?.body ?? "";
-    const [inbound] = await db.insert(inboundMessagesTable).values({ channel: "whatsapp", externalMessageId: message.id ?? null, senderId: message.from ?? "unknown", senderName: payload.entry?.[0]?.changes?.[0]?.value?.contacts?.[0]?.profile?.name ?? null, body, rawPayload: JSON.stringify(message), status: "processed" }).onConflictDoNothing().returning();
-    const result = extractBookingRequest(body, await db.select().from(outpatientClinicsTable));
-    await db.insert(outpatientBookingRequestsTable).values({ channel: "whatsapp", senderId: message.from ?? null, rawText: body, extractedJson: JSON.stringify(result.extracted), missingFieldsJson: JSON.stringify(result.missingFields), status: result.missingFields.length ? "needs_data" : "needs_review" });
-    if (inbound) await db.update(inboundMessagesTable).set({ status: result.missingFields.length ? "needs_data" : "needs_review" }).where(eq(inboundMessagesTable.id, inbound.id));
+    const senderName = payload.entry?.[0]?.changes?.[0]?.value?.contacts?.[0]?.profile?.name ?? null;
+    const [inbound] = await db.insert(inboundMessagesTable).values({ channel: "whatsapp", externalMessageId: message.id ?? null, senderId: message.from ?? "unknown", senderName, body, rawPayload: JSON.stringify(message), status: "received" }).onConflictDoNothing().returning();
+    if (inbound && body) await runStaffAssistant({ channel: "whatsapp", senderId: String(message.from ?? ""), senderName, body, inboundId: inbound.id });
   }
 });
 
@@ -331,10 +660,11 @@ webhookRouter.post("/webhooks/telegram", async (req, res) => {
   const message = req.body?.message;
   if (message) {
     const body = message.text ?? "";
-    const [inbound] = await db.insert(inboundMessagesTable).values({ channel: "telegram", externalMessageId: String(req.body.update_id ?? ""), senderId: String(message.from?.id ?? "unknown"), senderName: message.from?.first_name ?? null, body, rawPayload: JSON.stringify(req.body), status: "processed" }).onConflictDoNothing().returning();
-    const result = extractBookingRequest(body, await db.select().from(outpatientClinicsTable));
-    await db.insert(outpatientBookingRequestsTable).values({ channel: "telegram", senderId: String(message.from?.id ?? "unknown"), rawText: body, extractedJson: JSON.stringify(result.extracted), missingFieldsJson: JSON.stringify(result.missingFields), status: result.missingFields.length ? "needs_data" : "needs_review" });
-    if (inbound) await db.update(inboundMessagesTable).set({ status: result.missingFields.length ? "needs_data" : "needs_review" }).where(eq(inboundMessagesTable.id, inbound.id));
+    const [inbound] = await db.insert(inboundMessagesTable).values({ channel: "telegram", externalMessageId: String(req.body.update_id ?? ""), senderId: String(message.from?.id ?? "unknown"), senderName: message.from?.first_name ?? null, body, rawPayload: JSON.stringify(req.body), status: "received" }).onConflictDoNothing().returning();
+    // Assistant only in private chats with allowlisted staff — never in groups.
+    if (inbound && body && message.chat?.type === "private") {
+      await runStaffAssistant({ channel: "telegram", senderId: String(message.from?.id ?? ""), senderName: message.from?.first_name ?? null, body, inboundId: inbound.id });
+    }
   }
 });
 

@@ -81,6 +81,9 @@ interface SettingsData {
   telegram_chat_id?: string;
   ai_assessment_template?: string;
   assessment_auto_send?: string;
+  ai_assistant_enabled?: string;
+  staff_whatsapp_numbers?: string;
+  staff_telegram_ids?: string;
 }
 
 interface Department {
@@ -107,7 +110,6 @@ interface NamedPassword {
   pagePermissions?: PagePermission[];
   role?: "user" | "quality" | "infection_control" | "insurance" | "statistics";
   startPage?: string;
-  outpatientRole?: "reception" | "doctor" | "nurse";
 }
 
 const ACCESS_LABELS: Record<string, string> = { none: "لا وصول", view: "عرض", edit: "تعديل" };
@@ -121,8 +123,6 @@ const ALL_USER_PAGES = [
   { href: "/dashboard",             label: "لوحة التحكم" },
   { href: "/add-case",              label: "إضافة حالة" },
   { href: "/waiting-cases",         label: "قسم الطوارئ" },
-  { href: "/outpatient-clinics",    label: "العيادات الخارجية" },
-  { href: "/outpatient-reports",    label: "تقارير حجوزات العيادات" },
   { href: "/hospital-site",         label: "موقع المستشفى والخدمات" },
   { href: "/artificial-respiration",label: "التنفس الصناعي" },
   { href: "/occupancy-report",      label: "بيان الإشغال" },
@@ -203,8 +203,11 @@ export default function SettingsPage() {
   const [registeringWebhook, setRegisteringWebhook] = useState(false);
   const [testSending, setTestSending] = useState<string | null>(null);
   const [assessmentTemplate, setAssessmentTemplate] = useState("");
-  const [outpatientTemplates, setOutpatientTemplates] = useState<{ templateKey: string; name: string; body: string; enabled: boolean }[]>([]);
   const [assessmentAutoSend, setAssessmentAutoSend] = useState(false);
+  const [aiAssistantEnabled, setAiAssistantEnabled] = useState(false);
+  const [geminiApiKey, setGeminiApiKey] = useState("");
+  const [staffWhatsappNumbers, setStaffWhatsappNumbers] = useState("");
+  const [staffTelegramIds, setStaffTelegramIds] = useState("");
 
   // Supervisors
   const [supervisors, setSupervisors] = useState<string[]>([]);
@@ -220,7 +223,6 @@ export default function SettingsPage() {
   const [newNpName, setNewNpName] = useState("");
   const [newNpPassword, setNewNpPassword] = useState("");
   const [newNpRole, setNewNpRole] = useState<NamedPassword["role"]>("user");
-  const [newOutpatientRole, setNewOutpatientRole] = useState<NamedPassword["outpatientRole"]>(undefined);
   const [newNpStartPage, setNewNpStartPage] = useState("/dashboard");
   const [showNewNpPw, setShowNewNpPw] = useState(false);
   const [newNpPagePerms, setNewNpPagePerms] = useState<PagePermission[]>([...DEFAULT_PAGE_PERMS]);
@@ -229,7 +231,6 @@ export default function SettingsPage() {
   const [editUserName, setEditUserName] = useState("");
   const [editUserPw, setEditUserPw] = useState("");
   const [editUserRole, setEditUserRole] = useState<NamedPassword["role"]>("user");
-  const [editOutpatientRole, setEditOutpatientRole] = useState<NamedPassword["outpatientRole"]>(undefined);
   const [editUserStartPage, setEditUserStartPage] = useState("/dashboard");
   const [editUserPerms, setEditUserPerms] = useState<PagePermission[]>([]);
   const [showEditUserPw, setShowEditUserPw] = useState(false);
@@ -278,6 +279,9 @@ export default function SettingsPage() {
       if (data.telegram_enabled !== undefined) setTelegramEnabled(data.telegram_enabled === "true");
       if (data.telegram_chat_id) setTelegramChatId(data.telegram_chat_id);
       if (data.ai_assessment_template) setAssessmentTemplate(data.ai_assessment_template);
+      if (data.ai_assistant_enabled !== undefined) setAiAssistantEnabled(data.ai_assistant_enabled === "true");
+      if (data.staff_whatsapp_numbers) setStaffWhatsappNumbers(data.staff_whatsapp_numbers);
+      if (data.staff_telegram_ids) setStaffTelegramIds(data.staff_telegram_ids);
       if ((data as any).assessment_auto_send !== undefined) setAssessmentAutoSend((data as any).assessment_auto_send === "true");
       if (data.supervisors) {
         try { setSupervisors(JSON.parse(data.supervisors)); } catch { setSupervisors([]); }
@@ -294,7 +298,6 @@ export default function SettingsPage() {
       .then(list => setNamedPasswords(list.map(u => ({ ...u, password: "" }))))
       .catch(() => {});
     loadDepartments();
-    apiGet<any[]>('/api/outpatient/templates').then(setOutpatientTemplates).catch(() => {});
   }, [unlocked]);
 
   const handleSelectUpdatePackage = async () => {
@@ -423,13 +426,12 @@ export default function SettingsPage() {
       name: newNpName.trim(),
       password: newNpPassword.trim(),
       role: newNpRole,
-      outpatientRole: newOutpatientRole,
       pagePermissions: newNpPagePerms,
       startPage: newNpStartPage,
     };
     const updated = [...namedPasswords, newUser];
     setNamedPasswords(updated);
-    setNewNpName(""); setNewNpPassword(""); setNewNpRole("user"); setNewOutpatientRole(undefined); setNewNpStartPage("/dashboard"); setNewNpPagePerms([...DEFAULT_PAGE_PERMS]);
+    setNewNpName(""); setNewNpPassword(""); setNewNpRole("user"); setNewNpStartPage("/dashboard"); setNewNpPagePerms([...DEFAULT_PAGE_PERMS]);
     saveNamedPasswords(updated);
   };
   const removeNamedPassword = (i: number) => {
@@ -442,12 +444,11 @@ export default function SettingsPage() {
     setEditUserName(np.name);
     setEditUserPw("");
     setEditUserRole(np.role ?? "user");
-    setEditOutpatientRole(np.outpatientRole);
     setEditUserStartPage(np.startPage ?? "/dashboard");
     setEditUserPerms(migrateUserToPagePerms(np));
     setShowEditUserPw(false);
   };
-  const cancelEditUser = () => { setEditingUserIdx(null); setEditUserName(""); setEditUserPw(""); setEditUserRole("user"); setEditOutpatientRole(undefined); setEditUserStartPage("/dashboard"); setEditUserPerms([]); };
+  const cancelEditUser = () => { setEditingUserIdx(null); setEditUserName(""); setEditUserPw(""); setEditUserRole("user"); setEditUserStartPage("/dashboard"); setEditUserPerms([]); };
   const saveEditUser = (i: number) => {
     if (!editUserName.trim()) { toast.error("اسم المستخدم مطلوب"); return; }
     // Passwords are never loaded into the editor, so a renamed user cannot
@@ -461,7 +462,6 @@ export default function SettingsPage() {
       name: editUserName.trim(),
       password: editUserPw.trim() || list[i].password,
       role: editUserRole,
-      outpatientRole: editOutpatientRole,
       pagePermissions: editUserPerms,
       startPage: editUserStartPage,
     };
@@ -661,9 +661,16 @@ export default function SettingsPage() {
             <div><Label>Telegram Bot Token</Label><Input type="password" dir="ltr" value={telegramBotToken} onChange={e => setTelegramBotToken(e.target.value)} placeholder="يُحفظ ولا يُعرض مرة أخرى" /></div>
             <div><Label>Telegram Webhook Secret</Label><Input type="password" dir="ltr" value={telegramWebhookSecret} onChange={e => setTelegramWebhookSecret(e.target.value)} placeholder="اختياري — يُولَّد تلقائيًا عند تسجيل الويبهوك" /></div>
           </div>
+          <div className="space-y-3 rounded-md border border-primary/30 bg-muted/20 p-3">
+            <label className="flex items-center gap-2 text-sm font-medium"><Checkbox checked={aiAssistantEnabled} onCheckedChange={v => setAiAssistantEnabled(!!v)} /> تفعيل مساعد الذكاء الاصطناعي للمدير وموظف الحجز (واتساب وتيليجرام)</label>
+            <p className="text-xs text-muted-foreground">المساعد يرد فقط على أرقام وحسابات الموظفين المسجلة أدناه، ويسأل عن البيانات الناقصة ويطلب تأكيدًا قبل أي تنفيذ. رسائل غير الموظفين تُسجَّل فقط دون رد.</p>
+            <div><Label>Gemini API Key</Label><Input type="password" dir="ltr" value={geminiApiKey} onChange={e => setGeminiApiKey(e.target.value)} placeholder="يُحفظ ولا يُعرض مرة أخرى" /></div>
+            <div><Label>أرقام واتساب الموظفين (رقم في كل سطر)</Label><Textarea dir="ltr" rows={3} value={staffWhatsappNumbers} onChange={e => setStaffWhatsappNumbers(e.target.value)} placeholder={"010xxxxxxxx\n2011xxxxxxxx"} /></div>
+            <div><Label>معرّفات تيليجرام للموظفين (رقم في كل سطر)</Label><Textarea dir="ltr" rows={3} value={staffTelegramIds} onChange={e => setStaffTelegramIds(e.target.value)} placeholder={"123456789"} /></div>
+          </div>
           <label className="flex items-center gap-2 rounded-md border bg-muted/20 p-3 text-sm"><Checkbox checked={assessmentAutoSend} onCheckedChange={v => setAssessmentAutoSend(!!v)} /> إرسال تقييم الحالة تلقائيًا إلى المجموعات عند إضافتها لقسم الطوارئ</label>
           <div><Label>نص التقييم (اختياري)</Label><Textarea rows={7} value={assessmentTemplate} onChange={e => setAssessmentTemplate(e.target.value)} placeholder="استخدم المتغيرات: {{hospitalName}} {{patientName}} {{age}} {{address}} {{diagnosis}} {{transferSource}} {{phone}} {{nationalId}} {{careType}}" /></div>
-          <Button disabled={loading} onClick={async () => { await saveSetting("whatsapp_enabled", String(whatsappEnabled)); await saveSetting("whatsapp_phone_number_id", whatsappPhoneId); await saveSetting("whatsapp_business_account_id", whatsappWabaId); await saveSetting("whatsapp_recipients", whatsappRecipients); await saveSetting("telegram_enabled", String(telegramEnabled)); await saveSetting("telegram_chat_id", telegramChatId); await saveSetting("assessment_auto_send", String(assessmentAutoSend)); await saveSetting("ai_assessment_template", assessmentTemplate); if (whatsappAccessToken) await saveSetting("whatsapp_access_token", whatsappAccessToken); if (whatsappVerifyToken) await saveSetting("whatsapp_verify_token", whatsappVerifyToken); if (whatsappAppSecret) await saveSetting("whatsapp_app_secret", whatsappAppSecret); if (telegramBotToken) await saveSetting("telegram_bot_token", telegramBotToken); if (telegramWebhookSecret) await saveSetting("telegram_webhook_secret", telegramWebhookSecret); setWhatsappAccessToken(""); setWhatsappVerifyToken(""); setWhatsappAppSecret(""); setTelegramBotToken(""); setTelegramWebhookSecret(""); void loadTelegramWebhookInfo(); }}><Save className="h-4 w-4 ml-1" /> حفظ إعدادات الرسائل</Button>
+          <Button disabled={loading} onClick={async () => { await saveSetting("whatsapp_enabled", String(whatsappEnabled)); await saveSetting("whatsapp_phone_number_id", whatsappPhoneId); await saveSetting("whatsapp_business_account_id", whatsappWabaId); await saveSetting("whatsapp_recipients", whatsappRecipients); await saveSetting("telegram_enabled", String(telegramEnabled)); await saveSetting("telegram_chat_id", telegramChatId); await saveSetting("assessment_auto_send", String(assessmentAutoSend)); await saveSetting("ai_assistant_enabled", String(aiAssistantEnabled)); await saveSetting("staff_whatsapp_numbers", staffWhatsappNumbers); await saveSetting("staff_telegram_ids", staffTelegramIds); if (geminiApiKey) await saveSetting("gemini_api_key", geminiApiKey); await saveSetting("ai_assessment_template", assessmentTemplate); if (whatsappAccessToken) await saveSetting("whatsapp_access_token", whatsappAccessToken); if (whatsappVerifyToken) await saveSetting("whatsapp_verify_token", whatsappVerifyToken); if (whatsappAppSecret) await saveSetting("whatsapp_app_secret", whatsappAppSecret); if (telegramBotToken) await saveSetting("telegram_bot_token", telegramBotToken); if (telegramWebhookSecret) await saveSetting("telegram_webhook_secret", telegramWebhookSecret); setWhatsappAccessToken(""); setWhatsappVerifyToken(""); setWhatsappAppSecret(""); setTelegramBotToken(""); setTelegramWebhookSecret(""); setGeminiApiKey(""); void loadTelegramWebhookInfo(); }}><Save className="h-4 w-4 ml-1" /> حفظ إعدادات الرسائل</Button>
           <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/20 p-3">
             <Button variant="outline" disabled={registeringWebhook} onClick={async () => { setRegisteringWebhook(true); try { const result = await apiPost<{ ok: boolean; description?: string }>("/api/messaging/telegram/register-webhook", {}); if (result.ok) { toast.success("تم تسجيل ويبهوك تيليجرام بنجاح"); } else { toast.error("رفض تيليجرام تسجيل الويبهوك: " + (result.description || "خطأ غير معروف")); } } catch (e: any) { toast.error(e?.message ?? "تعذر تسجيل ويبهوك تيليجرام"); } finally { setRegisteringWebhook(false); void loadTelegramWebhookInfo(); } }}>{registeringWebhook ? "جار التسجيل..." : "تسجيل ويبهوك تيليجرام"}</Button>
             <Button variant="outline" disabled={testSending !== null} onClick={async () => { setTestSending("telegram"); try { await apiPost("/api/messaging/test-send", { channel: "telegram" }); toast.success("تم إرسال رسالة الاختبار إلى جروب تيليجرام"); } catch (e: any) { toast.error(e?.message ?? "تعذر إرسال رسالة الاختبار إلى تيليجرام"); } finally { setTestSending(null); } }}>{testSending === "telegram" ? "جار الإرسال..." : "رسالة اختبار تيليجرام"}</Button>
@@ -676,22 +683,6 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      <Card className="border-primary/20">
-        <CardHeader><CardTitle className="text-base">قوالب رسائل العيادات الخارجية</CardTitle><CardDescription className="text-xs">عدّل الرسائل التي تستخدمها القنوات. لا يتم تأكيد الحجز تلقائيًا؛ القالب يستخدم بعد مراجعة الموظف.</CardDescription></CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-xs text-muted-foreground">المتغيرات: <code dir="ltr">{"{{patientName}} {{clinicName}} {{clinicDays}} {{workingHours}} {{queueNumber}} {{trackingLink}} {{hospitalName}} {{appointmentDate}}"}</code></p>
-          {outpatientTemplates.map(template => (
-            <div key={template.templateKey} className="rounded-md border p-3 space-y-2">
-              <div className="font-medium text-sm">{template.name}</div>
-              <Textarea rows={3} value={template.body} onChange={e => setOutpatientTemplates(items => items.map(item => item.templateKey === template.templateKey ? { ...item, body: e.target.value } : item))} />
-              <div className="flex gap-2">
-                <Button size="sm" onClick={async () => { await apiPost(`/api/outpatient/templates/preview`, { body: template.body, values: { patientName: "مثال", clinicName: "عيادة الأطفال", hospitalName: hospitalName, queueNumber: "12", appointmentDate: "اليوم" } }).then((result: any) => toast.info(result.text)); }} variant="outline">معاينة</Button>
-                <Button size="sm" onClick={async () => { await apiPost(`/api/outpatient/templates/${template.templateKey}`, { body: template.body, enabled: template.enabled }); toast.success("تم حفظ القالب"); }}><Save className="h-4 w-4 ml-1" />حفظ</Button>
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
 
       {/* Report watermark */}
       <Card>
@@ -1242,13 +1233,6 @@ export default function SettingsPage() {
                         </Select>
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-xs">صلاحية العيادات الخارجية</Label>
-                        <Select value={editOutpatientRole ?? "none"} onValueChange={v => setEditOutpatientRole(v === "none" ? undefined : v as NamedPassword["outpatientRole"])}>
-                          <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                          <SelectContent><SelectItem value="none">بدون صلاحية عيادات</SelectItem><SelectItem value="reception">استقبال — حجز وإيقاف/استمرار الحجز</SelectItem><SelectItem value="doctor">طبيب — إظهار/نداء الرقم وتحديث الكشف</SelectItem><SelectItem value="nurse">تمريض — إظهار/نداء الرقم وتحديث الدور</SelectItem></SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1">
                         <Label className="text-xs">صفحة البدء بعد الدخول</Label>
                         <Select value={editUserStartPage} onValueChange={setEditUserStartPage}>
                           <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
@@ -1358,13 +1342,6 @@ export default function SettingsPage() {
               <Select value={newNpRole ?? "user"} onValueChange={v => setNewNpRole(v as NamedPassword["role"])}>
                 <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="user">مستخدم عادي</SelectItem><SelectItem value="quality">مسؤول الجودة</SelectItem><SelectItem value="infection_control">مسؤول مكافحة العدوى</SelectItem><SelectItem value="insurance">مسؤول التأمين</SelectItem><SelectItem value="statistics">مسؤول الإحصاء</SelectItem></SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">صلاحية العيادات الخارجية</Label>
-              <Select value={newOutpatientRole ?? "none"} onValueChange={v => setNewOutpatientRole(v === "none" ? undefined : v as NamedPassword["outpatientRole"])}>
-                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="none">بدون صلاحية عيادات</SelectItem><SelectItem value="reception">استقبال — حجز وإيقاف/استمرار الحجز</SelectItem><SelectItem value="doctor">طبيب — إظهار/نداء الرقم وتحديث الكشف</SelectItem><SelectItem value="nurse">تمريض — إظهار/نداء الرقم وتحديث الدور</SelectItem></SelectContent>
               </Select>
             </div>
             <div className="space-y-1">

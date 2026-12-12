@@ -44,7 +44,7 @@ router.get("/settings", async (req, res): Promise<void> => {
   const rows = await db.select().from(settingsTable);
   const map: Record<string, string | null> = {};
   const publicKeys = new Set(["hospital_name", "logo_base64", "theme_color", "watermark_enabled", "supervisors", "incident_signatories"]);
-  const founderIntegrationKeys = new Set(["whatsapp_enabled", "whatsapp_phone_number_id", "whatsapp_business_account_id", "whatsapp_group_id", "whatsapp_recipients", "telegram_enabled", "telegram_chat_id", "ai_assessment_template", "clinic_booking_template", "clinic_confirmation_template", "clinic_weekly_schedule"]);
+  const founderIntegrationKeys = new Set(["whatsapp_enabled", "whatsapp_phone_number_id", "whatsapp_business_account_id", "whatsapp_group_id", "whatsapp_recipients", "telegram_enabled", "telegram_chat_id", "ai_assessment_template", "ai_assistant_enabled", "staff_whatsapp_numbers", "staff_telegram_ids"]);
   const isFounder = (await getCurrentUserAccess(req.headers.cookie)).isFounder;
   for (const row of rows) {
     // C5: named_passwords (password hashes / legacy plaintext) is NEVER returned
@@ -89,7 +89,7 @@ router.post("/settings", requireFounder, async (req, res): Promise<void> => {
 
   // Verify password for sensitive operations
   // C5: named_passwords is sensitive — changing it requires the settings password.
-  const sensitiveKeys = ["hospital_name", "logo_base64", "theme", "login_password", "settings_password", "admin_users", "named_passwords", "whatsapp_verify_token", "whatsapp_access_token", "whatsapp_app_secret", "telegram_bot_token", "telegram_webhook_secret"];
+  const sensitiveKeys = ["hospital_name", "logo_base64", "theme", "login_password", "settings_password", "admin_users", "named_passwords", "whatsapp_verify_token", "whatsapp_access_token", "whatsapp_app_secret", "telegram_bot_token", "telegram_webhook_secret", "gemini_api_key"];
   if (sensitiveKeys.includes(key)) {
     // Bootstrap exception: if NO settings password is configured anywhere
     // (no env var, no stored row), there is nothing to verify against — the
@@ -110,7 +110,7 @@ router.post("/settings", requireFounder, async (req, res): Promise<void> => {
 
   // Tokens/secrets pasted from provider dashboards often carry stray
   // whitespace/newlines that silently break signature checks — trim them.
-  if (["whatsapp_verify_token", "whatsapp_access_token", "whatsapp_app_secret", "telegram_bot_token", "telegram_webhook_secret"].includes(key)) {
+  if (["whatsapp_verify_token", "whatsapp_access_token", "whatsapp_app_secret", "telegram_bot_token", "telegram_webhook_secret", "gemini_api_key"].includes(key)) {
     storedValue = value.trim();
   }
 

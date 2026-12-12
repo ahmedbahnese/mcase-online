@@ -24,9 +24,6 @@ import Settings from '@/pages/settings';
 import DischargeHistory from '@/pages/discharge-history';
 import AuditLog from '@/pages/audit-log';
 import QualityDashboard from '@/pages/quality-dashboard';
-import OutpatientClinics from '@/pages/outpatient-clinics';
-import OutpatientReports from '@/pages/outpatient-reports';
-import PatientQueuePortal from '@/pages/patient-queue-portal';
 import HospitalSite from '@/pages/hospital-site';
 import Privacy from '@/pages/privacy';
 import InboundMessages from '@/pages/inbound-messages';
@@ -107,7 +104,6 @@ function Router() {
     <Switch>
       <Route path="/" component={Login} />
       <Route path="/privacy" component={Privacy} />
-      <Route path="/q/:token">{(params) => <PatientQueuePortal token={params.token} />}</Route>
       <Route path="/hospital-site"><ProtectedRoute component={HospitalSite} pageHref="/hospital-site" /></Route>
 
       {/* Core */}
@@ -116,8 +112,6 @@ function Router() {
       <Route path="/add-case"><ProtectedRoute component={AddCase} pageHref="/add-case" /></Route>
       <Route path="/case/:id"><ProtectedRoute component={CaseDetail} /></Route>
       <Route path="/waiting-cases"><ProtectedRoute component={WaitingCases} pageHref="/waiting-cases" /></Route>
-      <Route path="/outpatient-clinics"><ProtectedRoute component={OutpatientClinics} pageHref="/outpatient-clinics" /></Route>
-      <Route path="/outpatient-reports"><ProtectedRoute component={OutpatientReports} pageHref="/outpatient-reports" /></Route>
       <Route path="/artificial-respiration"><ProtectedRoute component={RespirationList} pageHref="/artificial-respiration" /></Route>
 
       {/* Import */}

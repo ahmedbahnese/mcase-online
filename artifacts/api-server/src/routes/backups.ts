@@ -2,10 +2,7 @@ import { Router, type IRouter } from "express";
 import { desc, eq } from "drizzle-orm";
 import {
   db, backupsTable, medicalCasesTable, waitingCasesTable, departmentsTable,
-  incidentReportsTable, ovrReportsTable, outpatientClinicsTable,
-  outpatientAppointmentsTable, outpatientServicesTable,
-  outpatientClinicExceptionsTable, outpatientClinicDoctorsTable,
-  outpatientBookingRequestsTable, outpatientMessageTemplatesTable,
+  incidentReportsTable, ovrReportsTable,
 } from "@workspace/db";
 import { CreateBackupBody } from "@workspace/api-zod";
 import { requireFounder } from "../middleware/auth";
@@ -30,25 +27,12 @@ async function createBackup(backupName: string) {
   const departments = await db.select().from(departmentsTable);
   const incidentReports = await db.select().from(incidentReportsTable);
   const ovrReports = await db.select().from(ovrReportsTable);
-  const outpatientClinics = await db.select().from(outpatientClinicsTable);
-  const outpatientAppointments = await db.select().from(outpatientAppointmentsTable);
-  const outpatientServices = await db.select().from(outpatientServicesTable);
-  const outpatientClinicExceptions = await db.select().from(outpatientClinicExceptionsTable);
-  const outpatientClinicDoctors = await db.select().from(outpatientClinicDoctorsTable);
-  const outpatientBookingRequests = await db.select().from(outpatientBookingRequestsTable);
-  const outpatientMessageTemplates = await db.select().from(outpatientMessageTemplatesTable);
 
   const backupData = JSON.stringify({
     cases, waitingCases, departments, incidentReports, ovrReports,
-    outpatientClinics, outpatientAppointments, outpatientServices,
-    outpatientClinicExceptions, outpatientClinicDoctors,
-    outpatientBookingRequests, outpatientMessageTemplates,
     createdAt: new Date().toISOString(),
   });
-  const recordCount = [cases, waitingCases, departments, incidentReports, ovrReports,
-    outpatientClinics, outpatientAppointments, outpatientServices,
-    outpatientClinicExceptions, outpatientClinicDoctors,
-    outpatientBookingRequests, outpatientMessageTemplates]
+  const recordCount = [cases, waitingCases, departments, incidentReports, ovrReports]
     .reduce((sum, rows) => sum + rows.length, 0);
 
   const [{ id: newId }] = await db.insert(backupsTable).values({
@@ -150,11 +134,8 @@ router.delete("/backups/:id", requireFounder, async (req, res): Promise<void> =>
   res.json({ success: true });
 });
 
-const EXTRA_BACKUP_KEYS = [
-  "departments", "incidentReports", "ovrReports", "outpatientClinics",
-  "outpatientAppointments", "outpatientServices", "outpatientClinicExceptions",
-  "outpatientClinicDoctors", "outpatientBookingRequests", "outpatientMessageTemplates",
-] as const;
+// Old backups may carry outpatient keys; they are ignored on import/restore.
+const EXTRA_BACKUP_KEYS = ["departments", "incidentReports", "ovrReports"] as const;
 
 function parseBackupData(value: unknown): { cases: any[]; waitingCases: any[]; [key: string]: any } {
   const parsed = typeof value === "string" ? JSON.parse(value) : value;

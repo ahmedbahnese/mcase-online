@@ -18,53 +18,25 @@ interface InboundMessage {
   createdAt: string;
 }
 
-interface BookingRequest {
-  id: number;
-  channel: string;
-  senderId: string | null;
-  rawText: string;
-  extractedJson: string;
-  missingFieldsJson: string;
-  status: string;
-  createdAt: string;
-}
-
 const channelLabel = (channel: string) =>
   channel === "whatsapp" ? "واتساب" : channel === "telegram" ? "تيليجرام" : channel;
 
 const statusLabel = (status: string) =>
-  status === "needs_review" ? "جاهز للمراجعة"
-  : status === "needs_data" ? "بيانات ناقصة"
+  status === "received" ? "تم الاستلام"
+  : status === "assistant_replied" ? "رد المساعد"
+  : status === "assistant_executed" ? "نفّذ المساعد"
   : status === "processed" ? "تمت المعالجة"
   : status;
 
-function extractedSummary(json: string): string {
-  try {
-    const e = JSON.parse(json) as Record<string, unknown>;
-    const parts = [
-      e.patientName ? `الاسم: ${e.patientName}` : "",
-      e.age ? `السن: ${e.age}` : "",
-      e.phone ? `الهاتف: ${e.phone}` : "",
-      e.clinicName ? `العيادة: ${e.clinicName}` : "",
-      e.requestedDay ? `اليوم: ${e.requestedDay}` : "",
-    ].filter(Boolean);
-    return parts.length ? parts.join(" — ") : "لم يُستخرج شيء";
-  } catch {
-    return "—";
-  }
-}
-
 export default function InboundMessages() {
   const [messages, setMessages] = useState<InboundMessage[]>([]);
-  const [bookingRequests, setBookingRequests] = useState<BookingRequest[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiGet<{ messages: InboundMessage[]; bookingRequests: BookingRequest[] }>("/api/messaging/inbound");
+      const data = await apiGet<{ messages: InboundMessage[] }>("/api/messaging/inbound");
       setMessages(data.messages ?? []);
-      setBookingRequests(data.bookingRequests ?? []);
     } catch {
       toast.error("تعذر تحميل الرسائل الواردة");
     } finally {
@@ -121,41 +93,6 @@ export default function InboundMessages() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>طلبات الحجز المستخرجة من الرسائل ({bookingRequests.length})</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <p className="text-muted-foreground">جارٍ التحميل…</p>
-          ) : bookingRequests.length === 0 ? (
-            <p className="text-muted-foreground">لا توجد طلبات حجز بعد.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>الوقت</TableHead>
-                  <TableHead>القناة</TableHead>
-                  <TableHead>البيانات المستخرجة</TableHead>
-                  <TableHead>النص الأصلي</TableHead>
-                  <TableHead>الحالة</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {bookingRequests.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="whitespace-nowrap">{formatDateTimeAr(r.createdAt)}</TableCell>
-                    <TableCell><Badge variant="secondary">{channelLabel(r.channel)}</Badge></TableCell>
-                    <TableCell className="max-w-md">{extractedSummary(r.extractedJson)}</TableCell>
-                    <TableCell className="max-w-md whitespace-pre-wrap">{r.rawText || "—"}</TableCell>
-                    <TableCell>{statusLabel(r.status)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }

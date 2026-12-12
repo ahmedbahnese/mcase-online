@@ -2,7 +2,7 @@
  * Unified report export — one code path for every report page.
  *
  * Every report (dashboard groups, departments, discharge history, incident
- * reports, OVR reports, occupancy, respiration, waiting lists, outpatient
+ * reports, OVR reports, occupancy, respiration, waiting lists
  * queues/reports, daily reports) exports the same way:
  *   طباعة (print window) · PDF (a real downloadable file) · Word (.doc)
  *   · صورة PNG · مشاركة واتساب (صورة / PDF / Word)

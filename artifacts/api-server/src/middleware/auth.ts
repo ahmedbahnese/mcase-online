@@ -23,11 +23,10 @@ export function getCurrentUserName(cookieHeader: string | undefined): string {
 }
 
 export type UserRole = "founder" | "quality" | "infection_control" | "insurance" | "statistics" | "user";
-export type OutpatientRole = "reception" | "doctor" | "nurse";
-export interface CurrentUserAccess { name: string; role: UserRole; isFounder: boolean; canSubmitOvr: boolean; canReviewOvr: boolean; outpatientRole?: OutpatientRole; }
+export interface CurrentUserAccess { name: string; role: UserRole; isFounder: boolean; canSubmitOvr: boolean; canReviewOvr: boolean; }
 
 type PagePermission = { href: string; access: "none" | "view" | "edit" };
-type NamedAccessRecord = { name?: string; canEdit?: boolean; allowedPages?: string[]; pagePermissions?: PagePermission[]; outpatientRole?: OutpatientRole };
+type NamedAccessRecord = { name?: string; canEdit?: boolean; allowedPages?: string[]; pagePermissions?: PagePermission[] };
 
 async function getNamedAccess(name: string): Promise<NamedAccessRecord | undefined> {
   try {
@@ -73,16 +72,6 @@ export function requireAnyPageAccess(hrefs: string[], required: "view" | "edit" 
   };
 }
 
-export function requireOutpatientRole(roles: OutpatientRole[]): RequestHandler {
-  return async (req, res, next) => {
-    const session = getSession(req.headers.cookie);
-    if (session === "founder") { next(); return; }
-    const name = session?.startsWith("user:") ? session.slice(5) : "";
-    const account = await getNamedAccess(name);
-    if (account?.outpatientRole && roles.includes(account.outpatientRole)) { next(); return; }
-    res.status(403).json({ error: "هذا الحساب لا يملك صلاحية تشغيل العيادات المطلوبة" });
-  };
-}
 
 export async function getCurrentUserAccess(cookieHeader: string | undefined): Promise<CurrentUserAccess> {
   const session = getSession(cookieHeader);
@@ -94,7 +83,7 @@ export async function getCurrentUserAccess(cookieHeader: string | undefined): Pr
   role = (account as NamedAccessRecord & { role?: UserRole } | undefined)?.role ?? "user";
   const canSubmitOvr = meetsAccess(pageAccess(account, "/ovr-incident-report"), "edit");
   const canReviewOvr = meetsAccess(pageAccess(account, "/ovr-management"), "view");
-  return { name, role, isFounder: false, canSubmitOvr, canReviewOvr, outpatientRole: account?.outpatientRole };
+  return { name, role, isFounder: false, canSubmitOvr, canReviewOvr };
 }
 
 /** Require any valid session (founder or named user) */
