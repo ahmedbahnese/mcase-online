@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LABELS, translate, formatDateAr, calcStayLabel } from "@/lib/constants";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { CaseServiceRequests } from "@/components/case-service-requests";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -540,6 +541,10 @@ export default function CaseDetail() {
               />
             </CardContent>
           </Card>
+        </div>
+
+        <div className="mt-4">
+          <CaseServiceRequests caseId={Number(id)} />
         </div>
       </div>
     </div>

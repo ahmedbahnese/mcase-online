@@ -2,7 +2,8 @@ import { Router } from "express";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, ilike, ne, or } from "drizzle-orm";
 import { logger } from "../lib/logger";
-import { db, auditLogsTable, departmentsTable, inboundMessagesTable, medicalCasesTable, settingsTable, waitingCasesTable } from "@workspace/db";
+import { db, auditLogsTable, departmentsTable, inboundMessagesTable, medicalCasesTable, serviceRequestsTable, settingsTable, waitingCasesTable } from "@workspace/db";
+import { ensureServiceRequestsTable, SERVICE_TYPE_AR, SERVICE_STATUS_AR } from "../lib/service-requests";
 import { requireFounder, requirePageAccess } from "../middleware/auth";
 
 // C3: messaging ACTIONS live on this router, mounted behind requireAuth in
@@ -239,9 +240,10 @@ type StaffActionType =
   | "occupancy_report" | "daily_summary" | "list_emergency_cases"
   | "list_department_cases" | "search_patient" | "recent_discharges" | "list_departments"
   | "add_emergency_case" | "add_inpatient_case" | "transfer_case"
-  | "discharge_case" | "edit_case" | "delete_waiting_case";
-const READ_ACTIONS: StaffActionType[] = ["occupancy_report", "daily_summary", "list_emergency_cases", "list_department_cases", "search_patient", "recent_discharges", "list_departments"];
-const ALL_ACTIONS: StaffActionType[] = [...READ_ACTIONS, "add_emergency_case", "add_inpatient_case", "transfer_case", "discharge_case", "edit_case", "delete_waiting_case"];
+  | "discharge_case" | "edit_case" | "delete_waiting_case"
+  | "create_service_request" | "list_service_requests" | "update_service_request_status";
+const READ_ACTIONS: StaffActionType[] = ["occupancy_report", "daily_summary", "list_emergency_cases", "list_department_cases", "search_patient", "recent_discharges", "list_departments", "list_service_requests"];
+const ALL_ACTIONS: StaffActionType[] = [...READ_ACTIONS, "add_emergency_case", "add_inpatient_case", "transfer_case", "discharge_case", "edit_case", "delete_waiting_case", "create_service_request", "update_service_request_status"];
 interface PendingAction { type: StaffActionType; fields: Record<string, string> }
 interface StaffChatState { history: { role: string; text: string }[]; pendingAction: PendingAction | null; updatedAt: string }
 
@@ -332,6 +334,33 @@ async function resolveWaitingCase(f: Record<string, string>) {
 const cairoDay = (d: Date | null | undefined) => d ? d.toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) : "";
 const fmtDate = (d: Date | null | undefined) => d ? d.toLocaleDateString("ar-EG", { timeZone: "Africa/Cairo" }) : "—";
 
+const SERVICE_TYPE_FROM_AR: Record<string, string> = { pharmacy: "pharmacy", radiology: "radiology", lab: "lab", "الصيدلية": "pharmacy", "صيدلية": "pharmacy", "الأشعة": "radiology", "اشعة": "radiology", "أشعة": "radiology", "المعمل": "lab", "معمل": "lab", "المختبر": "lab" };
+const serviceTypeOf = (raw: unknown) => SERVICE_TYPE_FROM_AR[String(raw ?? "").trim()] ?? null;
+
+/** Resolve a service request by id, or unique open (pending/in_progress)
+ *  match on title + patient name. */
+async function resolveServiceRequest(f: Record<string, string>) {
+  await ensureServiceRequestsTable();
+  const id = parseInt(String(f.requestId ?? f.id ?? ""), 10);
+  if (Number.isFinite(id) && id > 0) {
+    const [row] = await db.select().from(serviceRequestsTable).where(eq(serviceRequestsTable.id, id));
+    if (!row) throw new Error(`لا يوجد طلب برقم ${id}`);
+    return row;
+  }
+  const title = String(f.title ?? "").trim();
+  const patientName = String(f.patientName ?? "").trim();
+  if (!title && !patientName) throw new Error("حدد رقم الطلب أو اسم الفحص واسم المريض");
+  const conditions = [or(eq(serviceRequestsTable.status, "pending"), eq(serviceRequestsTable.status, "in_progress"))];
+  const type = serviceTypeOf(f.serviceType ?? f.type);
+  if (type) conditions.push(eq(serviceRequestsTable.type, type));
+  if (title) conditions.push(ilike(serviceRequestsTable.title, `%${title}%`));
+  if (patientName) conditions.push(ilike(serviceRequestsTable.patientName, `%${patientName}%`));
+  const rows = await db.select().from(serviceRequestsTable).where(and(...conditions)).limit(10);
+  if (rows.length === 0) throw new Error("لا يوجد طلب مفتوح مطابق");
+  if (rows.length > 1) throw new Error(`يوجد ${rows.length} طلبات مطابقة: ${rows.map(r => `${SERVICE_TYPE_AR[r.type]}: ${r.title} — ${r.patientName} (رقم ${r.id})`).join("، ")} — حدد رقم الطلب`);
+  return rows[0];
+}
+
 async function runReadAction(action: PendingAction): Promise<string> {
   const f = action.fields ?? {};
   if (action.type === "list_departments" || action.type === "occupancy_report") {
@@ -398,6 +427,26 @@ async function runReadAction(action: PendingAction): Promise<string> {
     if (!rows.length) return "لا توجد حالات خروج مسجلة.";
     return `📤 آخر حالات الخروج (${rows.length})\n${rows.map((r, i) => `${i + 1}. ${r.patientName} — قسم ${deptName.get(r.departmentId) ?? "غير محدد"} — خرج ${fmtDate(r.dischargeDate)} — السبب: ${REASON_AR[r.dischargeReason ?? ""] ?? r.dischargeReason ?? "غير محدد"}`).join("\n")}`;
   }
+  if (action.type === "list_service_requests") {
+    await ensureServiceRequestsTable();
+    const conditions = [];
+    const type = serviceTypeOf(f.serviceType ?? f.type);
+    if (type) conditions.push(eq(serviceRequestsTable.type, type));
+    const statusRaw = String(f.status ?? "").trim();
+    const status = ["pending", "in_progress", "done", "cancelled"].includes(statusRaw) ? statusRaw
+      : /معلق|معلقة|منتظر/.test(statusRaw) ? "pending"
+      : /تنفيذ|جار/.test(statusRaw) ? "in_progress"
+      : /تم|منجز|خلص/.test(statusRaw) ? "done" : null;
+    if (status) conditions.push(eq(serviceRequestsTable.status, status));
+    const patientName = String(f.patientName ?? "").trim();
+    if (patientName) conditions.push(ilike(serviceRequestsTable.patientName, `%${patientName}%`));
+    const rows = await db.select().from(serviceRequestsTable)
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(serviceRequestsTable.createdAt), desc(serviceRequestsTable.id)).limit(30);
+    const scope = `${type ? `طلبات ${SERVICE_TYPE_AR[type]}` : "طلبات الصيدلية والأشعة والمعمل"}${status ? ` (${SERVICE_STATUS_AR[status]})` : ""}`;
+    if (!rows.length) return `${scope}: لا توجد طلبات.`;
+    return `🧾 ${scope} (${rows.length})\n${rows.map((r, i) => `${i + 1}. [${SERVICE_TYPE_AR[r.type]}] ${r.title} — ${r.patientName} — ${SERVICE_STATUS_AR[r.status] ?? r.status}${r.result ? ` — النتيجة: ${r.result}` : ""} (رقم ${r.id})`).join("\n")}`;
+  }
   throw new Error("إجراء غير مدعوم");
 }
 
@@ -463,6 +512,50 @@ async function executeMutation(action: PendingAction, senderLabel: string): Prom
     await auditStaff("حذف حالة طوارئ", "waiting_case", row.id, row.patientName, f, senderLabel);
     return `تم حذف حالة «${row.patientName}» من قسم الطوارئ ✅`;
   }
+  if (action.type === "create_service_request") {
+    const type = serviceTypeOf(f.serviceType ?? f.type);
+    if (!type) throw new Error("حدد نوع الطلب: صيدلية أو أشعة أو معمل");
+    const title = String(f.title ?? "").trim();
+    if (!title) throw new Error("اسم الدواء أو الفحص أو التحليل مطلوب");
+    await ensureServiceRequestsTable();
+    // Link to an active inpatient or waiting emergency case by name when possible.
+    let caseId: number | null = null;
+    let waitingCaseId: number | null = null;
+    let linkedName = patientName;
+    if (patientName) {
+      const inpatients = await db.select().from(medicalCasesTable)
+        .where(and(ilike(medicalCasesTable.patientName, `%${patientName}%`), ne(medicalCasesTable.status, "discharged")));
+      if (inpatients.length === 1) { caseId = inpatients[0].id; linkedName = inpatients[0].patientName; }
+      else if (inpatients.length === 0) {
+        const waiting = await db.select().from(waitingCasesTable)
+          .where(and(ilike(waitingCasesTable.patientName, `%${patientName}%`), eq(waitingCasesTable.status, "waiting")));
+        if (waiting.length === 1) { waitingCaseId = waiting[0].id; linkedName = waiting[0].patientName; }
+      }
+    }
+    if (!linkedName) throw new Error("اسم المريض مطلوب لطلب الخدمة");
+    const [row] = await db.insert(serviceRequestsTable).values({
+      type, caseId, waitingCaseId, patientName: linkedName, title,
+      details: f.details || null, status: "pending",
+      requestedBy: `مساعد ذكاء اصطناعي - ${senderLabel}`,
+    }).returning({ id: serviceRequestsTable.id });
+    await auditStaff(`طلب ${SERVICE_TYPE_AR[type]}`, "service_request", row.id, linkedName, f, senderLabel);
+    return `تم إنشاء طلب ${SERVICE_TYPE_AR[type]}: «${title}» للمريض ${linkedName} ✅ (رقم الطلب ${row.id} — معلّق)`;
+  }
+  if (action.type === "update_service_request_status") {
+    const row = await resolveServiceRequest(f);
+    const statusRaw = String(f.status ?? "").trim();
+    const status = ["pending", "in_progress", "done", "cancelled"].includes(statusRaw) ? statusRaw
+      : /بدء|تنفيذ|جار/.test(statusRaw) ? "in_progress"
+      : /تم|إتمام|اتمام|خلص|نتيجة/.test(statusRaw) ? "done"
+      : /إلغاء|الغاء|ملغي/.test(statusRaw) ? "cancelled" : null;
+    if (!status && !f.result) throw new Error("حدد الحالة الجديدة: قيد التنفيذ أو تم أو ملغي، أو أرسل النتيجة");
+    const updates: Record<string, unknown> = { updatedAt: new Date() };
+    if (status) updates.status = status;
+    if (f.result) { updates.result = String(f.result).trim(); if (!status) updates.status = "done"; }
+    await db.update(serviceRequestsTable).set(updates as any).where(eq(serviceRequestsTable.id, row.id));
+    await auditStaff(`تحديث طلب ${SERVICE_TYPE_AR[row.type]}`, "service_request", row.id, row.patientName, updates, senderLabel);
+    return `تم تحديث طلب ${SERVICE_TYPE_AR[row.type]} رقم ${row.id} («${row.title}» — ${row.patientName}) ✅ — الحالة: ${SERVICE_STATUS_AR[String(updates.status ?? row.status)]}${updates.result ? ` — النتيجة: ${updates.result}` : ""}`;
+  }
   throw new Error("إجراء غير مدعوم");
 }
 
@@ -521,6 +614,7 @@ async function runStaffAssistant(opts: { channel: "whatsapp" | "telegram"; sende
         "- search_patient: بحث عن مريض. الحقول: query (الاسم أو رقم الملف، مطلوب).",
         "- recent_discharges: آخر حالات الخروج. لا حقول.",
         "- list_departments: قائمة الأقسام والإشغال. لا حقول.",
+        "- list_service_requests: طلبات الصيدلية والأشعة والمعمل. الحقول: serviceType (pharmacy صيدلية / radiology أشعة / lab معمل، اختياري)، status (pending معلّق / in_progress قيد التنفيذ / done تم، اختياري)، patientName اختياري. مثال: «طلبات المعمل المعلقة».",
         "إجراءات التعديل (لا تُنفذ إلا بعد ملخص وسؤال «أنفذ؟» ثم تأكيد صريح من المستخدم في رسالة لاحقة):",
         "- add_emergency_case: إضافة حالة لقسم الطوارئ. الحقول: patientName (مطلوب)، age، diagnosis، parentPhone، nationalId، address، careType (intensive_care_high عناية مركزة / picu عناية أطفال / incubator حضانة / internal داخلي).",
         "- add_inpatient_case: حجز دخول لقسم داخلي. الحقول: patientName وdepartmentName (مطلوبان، اسم القسم حرفيًا من القائمة)، age، diagnosis، parentPhone، nationalId، notes.",
@@ -528,6 +622,8 @@ async function runStaffAssistant(opts: { channel: "whatsapp" | "telegram"; sende
         "- discharge_case: تسجيل خروج. الحقول: patientName أو caseId، وdischargeReason (improved تحسن / request طلب الأهل / transferred تحويل خارجي / internal_transfer تحويل داخلي / death وفاة)، وtransferDestination اختياري.",
         "- edit_case: تعديل بيانات حالة. الحقول: patientName أو caseId، وأي من diagnosis/parentPhone/notes/age/symptoms/treatment/parentName/nationalId/fileNumber بالقيم الجديدة.",
         "- delete_waiting_case: حذف حالة من قسم الطوارئ. الحقول: patientName أو caseId.",
+        "- create_service_request: طلب صيدلية أو أشعة أو معمل لمريض (يُربط تلقائيًا بحالته إن وُجدت). الحقول: serviceType (pharmacy/radiology/lab، مطلوب)، title (اسم الدواء أو الفحص أو التحليل، مطلوب)، patientName (مطلوب)، details (الجرعة أو ملاحظات، اختياري). أمثلة: «اطلب تحليل صورة دم لمحمد أحمد»، «اطلب أشعة صدر لسارة علي»، «اصرف مضاد حيوي لمحمد أحمد جرعة كذا».",
+        "- update_service_request_status: تحديث حالة طلب خدمة أو تسجيل نتيجته. الحقول: requestId أو (title وpatientName)، وstatus (in_progress بدء التنفيذ / done تم / cancelled إلغاء)، وresult (نص النتيجة، اختياري). مثال: «سجل نتيجة طلب الأشعة رقم 3: طبيعي».",
         "اجمع الحقول الناقصة بسؤال أو سؤالين في كل مرة مع الاحتفاظ بما جُمع في pendingAction.fields. عند اكتمال إجراء تعديل اعرض ملخصًا واضحًا واسأل «أنفذ؟» مع execute=false.",
         "لا تضع execute=true لإجراء تعديل إلا إذا كان هناك pendingAction سابق والمستخدم أكّد صراحة في رسالته الحالية (نعم/نفذ/أكد)، وعندها أعد نفس pendingAction.",
         "إذا ألغى المستخدم اجعل pendingAction=null. إذا طلب شيئًا غير مدعوم اشرح بإيجاز ما تستطيع فعله من القائمة أعلاه واجعل pendingAction=null.",

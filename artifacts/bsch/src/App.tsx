@@ -27,6 +27,9 @@ import QualityDashboard from '@/pages/quality-dashboard';
 import HospitalSite from '@/pages/hospital-site';
 import Privacy from '@/pages/privacy';
 import InboundMessages from '@/pages/inbound-messages';
+import Pharmacy from '@/pages/pharmacy';
+import Radiology from '@/pages/radiology';
+import Lab from '@/pages/lab';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -113,6 +116,11 @@ function Router() {
       <Route path="/case/:id"><ProtectedRoute component={CaseDetail} /></Route>
       <Route path="/waiting-cases"><ProtectedRoute component={WaitingCases} pageHref="/waiting-cases" /></Route>
       <Route path="/artificial-respiration"><ProtectedRoute component={RespirationList} pageHref="/artificial-respiration" /></Route>
+
+      {/* Pharmacy / Radiology / Lab */}
+      <Route path="/pharmacy"><ProtectedRoute component={Pharmacy} pageHref="/pharmacy" /></Route>
+      <Route path="/radiology"><ProtectedRoute component={Radiology} pageHref="/radiology" /></Route>
+      <Route path="/lab"><ProtectedRoute component={Lab} pageHref="/lab" /></Route>
 
       {/* Import */}
       <Route path="/bulk-import"><ProtectedRoute component={BulkImport} pageHref="/bulk-import" /></Route>

@@ -23,6 +23,9 @@ import {
   Megaphone,
   Globe2,
   Inbox,
+  Pill,
+  Radiation,
+  FlaskConical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "sonner";
@@ -94,6 +97,14 @@ const NAV_GROUPS = [
       { name: "قسم الطوارئ", href: "/waiting-cases", icon: Users },
       { name: "موقع المستشفى والخدمات", href: "/hospital-site", icon: Globe2 },
       { name: "التنفس الصناعي", href: "/artificial-respiration", icon: Wind },
+    ],
+  },
+  {
+    label: "الخدمات الطبية",
+    items: [
+      { name: "الصيدلية", href: "/pharmacy", icon: Pill },
+      { name: "الأشعة", href: "/radiology", icon: Radiation },
+      { name: "المعمل", href: "/lab", icon: FlaskConical },
     ],
   },
   {

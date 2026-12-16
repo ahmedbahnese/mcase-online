@@ -15,6 +15,7 @@ import presenceRouter from "./presence";
 import callsRouter from "./calls";
 import waitingAttachmentsRouter from "./waiting-attachments";
 import messagingRouter, { webhookRouter } from "./messaging";
+import serviceRequestsRouter from "./service-requests";
 
 const router: IRouter = Router();
 
@@ -42,5 +43,6 @@ router.use(auditLogsRouter);
 router.use(presenceRouter);
 router.use(callsRouter);
 router.use(waitingAttachmentsRouter);
+router.use(serviceRequestsRouter);
 
 export default router;

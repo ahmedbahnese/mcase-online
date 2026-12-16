@@ -10,12 +10,12 @@ import {
 } from "@workspace/api-zod";
 import { logAction } from "./audit-logs";
 import { getPagination } from "../lib/pagination";
-import { getCurrentUserName, requireFounder, requirePageAccess } from "../middleware/auth";
+import { getCurrentUserName, requireAnyPageAccess, requireFounder, requirePageAccess } from "../middleware/auth";
 import { sendAssessmentToConfiguredChannels } from "./messaging";
 
 const router: IRouter = Router();
 
-router.get("/waiting-cases", requirePageAccess("/waiting-cases"), async (req, res): Promise<void> => {
+router.get("/waiting-cases", requireAnyPageAccess(["/waiting-cases", "/pharmacy", "/radiology", "/lab"], "view"), async (req, res): Promise<void> => {
   const query = GetWaitingCasesQueryParams.safeParse(req.query);
   if (!query.success) {
     res.status(400).json({ error: query.error.message });

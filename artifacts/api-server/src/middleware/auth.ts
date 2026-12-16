@@ -61,8 +61,17 @@ export function requirePageAccess(href: string, required: "view" | "edit" = "vie
   };
 }
 
-export function requireAnyPageAccess(hrefs: string[], required: "view" | "edit" = "view"): RequestHandler {
-  return async (req, res, next) => {
+/** Programmatic page-access check for routes whose page depends on the
+ *  payload/row (e.g. service requests: /pharmacy, /radiology, /lab). */
+export async function hasPageAccess(req: Request, hrefs: string[], required: "view" | "edit" = "view"): Promise<boolean> {
+  const session = getSession(req.headers.cookie);
+  if (session === "founder") return true;
+  const name = session?.startsWith("user:") ? session.slice(5) : "";
+  const record = await getNamedAccess(name);
+  return hrefs.some(href => meetsAccess(pageAccess(record, href), required));
+}
+
+export function requireAnyPageAccess(hrefs: string[], required: "view" | "edit" = "view"): RequestHandler {  return async (req, res, next) => {
     const session = getSession(req.headers.cookie);
     if (session === "founder") { next(); return; }
     const name = session?.startsWith("user:") ? session.slice(5) : "";

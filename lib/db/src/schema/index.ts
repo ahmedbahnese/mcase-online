@@ -11,3 +11,4 @@ export * from "./outpatient";
 export * from "./outpatient-advanced";
 export * from "./waiting-attachments";
 export * from "./messaging";
+export * from "./service-requests";

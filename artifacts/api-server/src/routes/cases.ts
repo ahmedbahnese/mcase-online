@@ -78,7 +78,7 @@ router.get("/cases/bulk-import", requirePageAccess("/bulk-import"), async (_req,
   res.status(405).json({ error: "Method not allowed" });
 });
 
-router.get("/cases", requireAnyPageAccess(["/dashboard", "/add-case", "/waiting-cases", "/advanced-search", "/discharge-history"], "view"), async (req, res): Promise<void> => {
+router.get("/cases", requireAnyPageAccess(["/dashboard", "/add-case", "/waiting-cases", "/advanced-search", "/discharge-history", "/pharmacy", "/radiology", "/lab"], "view"), async (req, res): Promise<void> => {
   const query = GetCasesQueryParams.safeParse(req.query);
   if (!query.success) {
     res.status(400).json({ error: query.error.message });
@@ -378,7 +378,7 @@ export function parseArabicCasesText(text: string, defaultDeptId: number | null 
   return results;
 }
 
-router.get("/cases/:id", requireAnyPageAccess(["/dashboard", "/add-case", "/waiting-cases", "/advanced-search", "/discharge-history"], "view"), async (req, res): Promise<void> => {
+router.get("/cases/:id", requireAnyPageAccess(["/dashboard", "/add-case", "/waiting-cases", "/advanced-search", "/discharge-history", "/pharmacy", "/radiology", "/lab"], "view"), async (req, res): Promise<void> => {
   const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const params = GetCaseParams.safeParse({ id: parseInt(raw, 10) });
   if (!params.success) {

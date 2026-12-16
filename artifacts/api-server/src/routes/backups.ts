@@ -2,8 +2,9 @@ import { Router, type IRouter } from "express";
 import { desc, eq } from "drizzle-orm";
 import {
   db, backupsTable, medicalCasesTable, waitingCasesTable, departmentsTable,
-  incidentReportsTable, ovrReportsTable,
+  incidentReportsTable, ovrReportsTable, serviceRequestsTable,
 } from "@workspace/db";
+import { ensureServiceRequestsTable } from "../lib/service-requests";
 import { CreateBackupBody } from "@workspace/api-zod";
 import { requireFounder } from "../middleware/auth";
 import { getPagination } from "../lib/pagination";
@@ -27,12 +28,14 @@ async function createBackup(backupName: string) {
   const departments = await db.select().from(departmentsTable);
   const incidentReports = await db.select().from(incidentReportsTable);
   const ovrReports = await db.select().from(ovrReportsTable);
+  await ensureServiceRequestsTable();
+  const serviceRequests = await db.select().from(serviceRequestsTable);
 
   const backupData = JSON.stringify({
-    cases, waitingCases, departments, incidentReports, ovrReports,
+    cases, waitingCases, departments, incidentReports, ovrReports, serviceRequests,
     createdAt: new Date().toISOString(),
   });
-  const recordCount = [cases, waitingCases, departments, incidentReports, ovrReports]
+  const recordCount = [cases, waitingCases, departments, incidentReports, ovrReports, serviceRequests]
     .reduce((sum, rows) => sum + rows.length, 0);
 
   const [{ id: newId }] = await db.insert(backupsTable).values({
@@ -135,7 +138,7 @@ router.delete("/backups/:id", requireFounder, async (req, res): Promise<void> =>
 });
 
 // Old backups may carry outpatient keys; they are ignored on import/restore.
-const EXTRA_BACKUP_KEYS = ["departments", "incidentReports", "ovrReports"] as const;
+const EXTRA_BACKUP_KEYS = ["departments", "incidentReports", "ovrReports", "serviceRequests"] as const;
 
 function parseBackupData(value: unknown): { cases: any[]; waitingCases: any[]; [key: string]: any } {
   const parsed = typeof value === "string" ? JSON.parse(value) : value;
@@ -145,8 +148,8 @@ function parseBackupData(value: unknown): { cases: any[]; waitingCases: any[]; [
     throw new Error("النسخة يجب أن تحتوي على بيانات الحالات وقسم الطوارئ");
   }
   // Carry the expanded-scope tables through import so re-importing a
-  // downloaded backup does not strip them. Restore still applies only
-  // cases + waitingCases.
+  // downloaded backup does not strip them. Restore applies cases +
+  // waitingCases + serviceRequests (when present in the backup).
   const out: { cases: any[]; waitingCases: any[]; [key: string]: any } = {
     cases: data.cases,
     waitingCases: data.waitingCases,
@@ -197,6 +200,7 @@ router.post("/backups/:id/restore", requireFounder, async (req, res): Promise<vo
   }
   try {
     const data = parseBackupData(backup.backupData);
+    await ensureServiceRequestsTable();
     await db.transaction(async (tx) => {
       await tx.delete(medicalCasesTable);
       await tx.delete(waitingCasesTable);
@@ -242,8 +246,26 @@ router.post("/backups/:id/restore", requireFounder, async (req, res): Promise<vo
           status: item.status ?? "waiting",
         })) as any);
       }
+      if (Array.isArray(data.serviceRequests)) {
+        await tx.delete(serviceRequestsTable);
+        if (data.serviceRequests.length) {
+          await tx.insert(serviceRequestsTable).values(data.serviceRequests.map((item: any) => ({
+            type: item.type,
+            caseId: item.caseId ?? null,
+            waitingCaseId: item.waitingCaseId ?? null,
+            patientName: item.patientName,
+            title: item.title,
+            details: item.details ?? null,
+            status: item.status ?? "pending",
+            result: item.result ?? null,
+            requestedBy: item.requestedBy ?? null,
+            createdAt: item.createdAt ? new Date(item.createdAt) : new Date(),
+            updatedAt: item.updatedAt ? new Date(item.updatedAt) : new Date(),
+          })) as any);
+        }
+      }
     });
-    res.json({ success: true, restoredCases: data.cases.length, restoredWaitingCases: data.waitingCases.length });
+    res.json({ success: true, restoredCases: data.cases.length, restoredWaitingCases: data.waitingCases.length, restoredServiceRequests: Array.isArray(data.serviceRequests) ? data.serviceRequests.length : 0 });
   } catch (error: any) {
     res.status(400).json({ error: error?.message ?? "تعذر استعادة النسخة" });
   }
