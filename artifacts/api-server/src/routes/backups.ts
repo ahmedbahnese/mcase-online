@@ -5,6 +5,7 @@ import {
   incidentReportsTable, ovrReportsTable, serviceRequestsTable,
 } from "@workspace/db";
 import { ensureServiceRequestsTable } from "../lib/service-requests";
+import { ensureJourneyColumns } from "../lib/journey-columns";
 import { CreateBackupBody } from "@workspace/api-zod";
 import { requireFounder } from "../middleware/auth";
 import { getPagination } from "../lib/pagination";
@@ -23,6 +24,7 @@ const AUTO_BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 async function createBackup(backupName: string) {
   // Sequential selects: 12 parallel queries exhaust the small serverless
   // pool (max 5) against the Supabase pooler and fail intermittently.
+  await ensureJourneyColumns();
   const cases = await db.select().from(medicalCasesTable);
   const waitingCases = await db.select().from(waitingCasesTable);
   const departments = await db.select().from(departmentsTable);
@@ -201,6 +203,7 @@ router.post("/backups/:id/restore", requireFounder, async (req, res): Promise<vo
   try {
     const data = parseBackupData(backup.backupData);
     await ensureServiceRequestsTable();
+    await ensureJourneyColumns();
     await db.transaction(async (tx) => {
       await tx.delete(medicalCasesTable);
       await tx.delete(waitingCasesTable);
@@ -224,6 +227,14 @@ router.post("/backups/:id/restore", requireFounder, async (req, res): Promise<vo
           ventilationStartDate: item.ventilationStartDate ? new Date(item.ventilationStartDate) : null,
           ventilationEndDate: item.ventilationEndDate ? new Date(item.ventilationEndDate) : null,
           dischargeReason: item.dischargeReason ?? null,
+          waitingCaseId: item.waitingCaseId ?? null,
+          address: item.address ?? null,
+          emergencyNumber: item.emergencyNumber ?? null,
+          medicalReport: item.medicalReport ?? null,
+          medicalReportName: item.medicalReportName ?? null,
+          medicalReportData: item.medicalReportData ?? null,
+          emergencyArrivalAt: item.emergencyArrivalAt ? new Date(item.emergencyArrivalAt) : null,
+          transferDestination: item.transferDestination ?? null,
           admissionDate: item.admissionDate ? new Date(item.admissionDate) : new Date(),
           dischargeDate: item.dischargeDate ? new Date(item.dischargeDate) : null,
         })) as any);

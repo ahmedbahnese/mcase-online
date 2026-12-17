@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { count, eq, ne, sql } from "drizzle-orm";
+import { and, count, eq, ne, sql } from "drizzle-orm";
 import { db, departmentsTable, medicalCasesTable, waitingCasesTable, incidentReportsTable, ovrReportsTable } from "@workspace/db";
 import { requirePageAccess } from "../middleware/auth";
 
@@ -25,10 +25,10 @@ router.get("/quality/dashboard", requirePageAccess("/quality-dashboard"), async 
 
 router.get("/dashboard/stats", requirePageAccess("/dashboard"), async (req, res): Promise<void> => {
   const [totalResult] = await db.select({ count: count() }).from(medicalCasesTable);
-  const [activeResult] = await db.select({ count: count() }).from(medicalCasesTable).where(eq(medicalCasesTable.status, "active"));
+  const [activeResult] = await db.select({ count: count() }).from(medicalCasesTable).where(ne(medicalCasesTable.status, "discharged"));
   const [criticalResult] = await db.select({ count: count() }).from(medicalCasesTable).where(eq(medicalCasesTable.status, "critical"));
   const [waitingResult] = await db.select({ count: count() }).from(waitingCasesTable).where(eq(waitingCasesTable.status, "waiting"));
-  const [respirationResult] = await db.select({ count: count() }).from(medicalCasesTable).where(ne(medicalCasesTable.artificialRespiration, "no"));
+  const [respirationResult] = await db.select({ count: count() }).from(medicalCasesTable).where(and(ne(medicalCasesTable.artificialRespiration, "no"), ne(medicalCasesTable.status, "discharged")));
 
   const departments = await db.select().from(departmentsTable);
 
@@ -36,7 +36,7 @@ router.get("/dashboard/stats", requirePageAccess("/dashboard"), async (req, res)
   const activeCounts = await db
     .select({ departmentId: medicalCasesTable.departmentId, count: count() })
     .from(medicalCasesTable)
-    .where(eq(medicalCasesTable.status, "active"))
+    .where(ne(medicalCasesTable.status, "discharged"))
     .groupBy(medicalCasesTable.departmentId);
 
   const criticalCounts = await db
@@ -60,7 +60,7 @@ router.get("/dashboard/stats", requirePageAccess("/dashboard"), async (req, res)
   const respCounts = await db
     .select({ type: medicalCasesTable.artificialRespiration, count: count() })
     .from(medicalCasesTable)
-    .where(ne(medicalCasesTable.artificialRespiration, "no"))
+    .where(and(ne(medicalCasesTable.artificialRespiration, "no"), ne(medicalCasesTable.status, "discharged")))
     .groupBy(medicalCasesTable.artificialRespiration);
 
   const respirationLabels: Record<string, string> = {

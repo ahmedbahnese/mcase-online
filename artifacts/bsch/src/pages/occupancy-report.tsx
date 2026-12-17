@@ -203,7 +203,7 @@ export default function OccupancyReport() {
   const [shifts, setShifts] = useState<ShiftData[]>([makeEmptyShift(), makeEmptyShift(), makeEmptyShift()]);
 
   const { data: departments } = useGetDepartments();
-  const { data: allCases } = useGetCases({ status: "active" } as any);
+  const { data: allCases } = useGetCases({ status: "not_discharged" } as any);
   const { data: waitingServo } = useGetWaitingCases({ section: "servo", status: "waiting" } as any);
   const { data: waitingReception } = useGetWaitingCases({ section: "reception", status: "waiting" } as any);
 

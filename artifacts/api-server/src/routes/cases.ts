@@ -21,6 +21,8 @@ import {
 import { logAction } from "./audit-logs";
 import { getCurrentUserName, requireFounder, requireAnyPageAccess, requirePageAccess } from "../middleware/auth";
 import { getPagination } from "../lib/pagination";
+import { notifyEvent } from "./messaging";
+import { ensureJourneyColumns } from "../lib/journey-columns";
 
 const router: IRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -54,7 +56,7 @@ async function enrichCaseWithDepartment(c: typeof medicalCasesTable.$inferSelect
 router.get("/cases/respiration", requirePageAccess("/artificial-respiration"), async (req, res): Promise<void> => {
   const departmentId = req.query.departmentId ? parseInt(req.query.departmentId as string, 10) : null;
 
-  const conditions: SQL[] = [ne(medicalCasesTable.artificialRespiration, "no")];
+  const conditions: SQL[] = [ne(medicalCasesTable.artificialRespiration, "no"), ne(medicalCasesTable.status, "discharged")];
   if (departmentId) {
     conditions.push(eq(medicalCasesTable.departmentId, departmentId));
   }
@@ -89,7 +91,9 @@ router.get("/cases", requireAnyPageAccess(["/dashboard", "/add-case", "/waiting-
   if (query.data.departmentId != null) {
     conditions.push(eq(medicalCasesTable.departmentId, query.data.departmentId));
   }
-  if (query.data.status != null) {
+  if (query.data.status === "not_discharged") {
+    conditions.push(ne(medicalCasesTable.status, "discharged"));
+  } else if (query.data.status != null) {
     conditions.push(eq(medicalCasesTable.status, query.data.status as any));
   }
   if (query.data.artificialRespiration != null) {
@@ -174,6 +178,8 @@ router.post("/cases", requirePageAccess("/add-case", "edit"), async (req, res): 
   const [newCase] = await db.select().from(medicalCasesTable).where(eq(medicalCasesTable.id, newCaseId));
 
   await logAction("إضافة حالة", "case", newCase.id, patientName, `تم إضافة حالة جديدة للقسم رقم ${departmentId}`, getCurrentUserName(req.headers.cookie));
+  const [deptRow] = await db.select({ name: departmentsTable.name }).from(departmentsTable).where(eq(departmentsTable.id, departmentId));
+  notifyEvent(`🏥 دخول جديد: ${patientName}${age ? ` — السن ${age}` : ""} — قسم ${deptRow?.name ?? departmentId}${diagnosis ? `\nالتشخيص: ${diagnosis}` : ""}`);
 
   const enriched = await enrichCaseWithDepartment(newCase);
   res.status(201).json(enriched);
@@ -416,7 +422,7 @@ router.patch("/cases/:id", requireAnyPageAccess(["/add-case", "/waiting-cases", 
 
   // Verify the case exists before updating
   const [existing] = await db
-    .select({ id: medicalCasesTable.id, patientName: medicalCasesTable.patientName })
+    .select()
     .from(medicalCasesTable)
     .where(eq(medicalCasesTable.id, params.data.id));
 
@@ -458,7 +464,7 @@ router.patch("/cases/:id", requireAnyPageAccess(["/add-case", "/waiting-cases", 
   }
 
   if (data.status === "discharged") {
-    const allowedReasons = ["improved", "request", "transferred", "death", "internal_transfer"];
+    const allowedReasons = ["improved", "request", "transferred", "death", "internal_transfer", "unauthorized"];
     if (!allowedReasons.includes(data.dischargeReason ?? extraData.dischargeReason)) {
       res.status(400).json({ error: "سبب الخروج مطلوب ويجب أن يكون صحيحاً" });
       return;
@@ -482,8 +488,19 @@ router.patch("/cases/:id", requireAnyPageAccess(["/add-case", "/waiting-cases", 
     .from(medicalCasesTable)
     .where(eq(medicalCasesTable.id, params.data.id));
 
-  const action = body.data.status === "discharged" ? "تسجيل خروج" : "تعديل حالة";
+  const transferredInternally = data.departmentId !== undefined && Number(data.departmentId) !== existing.departmentId && updated.status !== "discharged";
+  const action = body.data.status === "discharged" && existing.status !== "discharged" ? "تسجيل خروج"
+    : transferredInternally ? "نقل داخلي" : "تعديل حالة";
   await logAction(action, "case", updated.id, updated.patientName, JSON.stringify(body.data), getCurrentUserName(req.headers.cookie));
+  if (transferredInternally) {
+    const [fromDept] = await db.select({ name: departmentsTable.name }).from(departmentsTable).where(eq(departmentsTable.id, existing.departmentId));
+    const [toDept] = await db.select({ name: departmentsTable.name }).from(departmentsTable).where(eq(departmentsTable.id, updated.departmentId));
+    notifyEvent(`🔀 نقل داخلي: ${updated.patientName} — من ${fromDept?.name ?? "قسمه السابق"} إلى ${toDept?.name ?? "قسم جديد"}`);
+  } else if (body.data.status === "discharged" && existing.status !== "discharged") {
+    const reasonAr: Record<string, string> = { improved: "تحسن", request: "بناء على طلب الأهل", transferred: "تحويل خارجي", death: "وفاة", internal_transfer: "تحويل داخلي", unauthorized: "خروج دون إذن" };
+    const [deptRow] = await db.select({ name: departmentsTable.name }).from(departmentsTable).where(eq(departmentsTable.id, updated.departmentId));
+    notifyEvent(`📤 خروج: ${updated.patientName} — قسم ${deptRow?.name ?? ""} — السبب: ${reasonAr[updated.dischargeReason ?? ""] ?? updated.dischargeReason ?? "غير محدد"}${updated.transferDestination ? ` — إلى ${updated.transferDestination}` : ""}`);
+  }
 
   const enriched = await enrichCaseWithDepartment(updated);
   res.json(enriched);

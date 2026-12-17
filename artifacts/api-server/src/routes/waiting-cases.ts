@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and, ne, SQL } from "drizzle-orm";
-import { db, waitingCasesTable, medicalCasesTable, departmentsTable, settingsTable } from "@workspace/db";
+import { db, waitingCasesTable, medicalCasesTable, departmentsTable, settingsTable, serviceRequestsTable, waitingAttachmentsTable } from "@workspace/db";
 import {
   GetWaitingCasesQueryParams,
   CreateWaitingCaseBody,
@@ -11,7 +11,10 @@ import {
 import { logAction } from "./audit-logs";
 import { getPagination } from "../lib/pagination";
 import { getCurrentUserName, requireAnyPageAccess, requireFounder, requirePageAccess } from "../middleware/auth";
-import { sendAssessmentToConfiguredChannels } from "./messaging";
+import { notifyEvent, sendAssessmentToConfiguredChannels } from "./messaging";
+import { ensureJourneyColumns } from "../lib/journey-columns";
+import { ensureServiceRequestsTable } from "../lib/service-requests";
+import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
@@ -148,32 +151,81 @@ router.patch("/waiting-cases/:id", requirePageAccess("/waiting-cases", "edit"), 
     if (extraData[key] !== undefined) updates[key] = extraData[key] || null;
   }
 
-  // MySQL does not support .returning() — update then re-select
-  await db
-    .update(waitingCasesTable)
-    .set(updates)
-    .where(eq(waitingCasesTable.id, params.data.id));
+  const isAdmission = body.data.status === "admitted" && extraData.admitToDepartmentId && existing.status !== "admitted";
+  let updated: typeof waitingCasesTable.$inferSelect;
+  let admittedDeptName: string | null = null;
 
-  const [updated] = await db
-    .select()
-    .from(waitingCasesTable)
-    .where(eq(waitingCasesTable.id, params.data.id));
-
-  // If admitting with a specific department, create or move the medical case.
-  // The lookup makes this idempotent when an older client already created the
-  // case before the waiting record was updated.
-  if (body.data.status === "admitted" && extraData.admitToDepartmentId && existing.status !== "admitted") {
+  if (isAdmission) {
+    // Emergency → inpatient conversion: create/update the medical case with
+    // ALL emergency data, re-link service requests + attachments, and only
+    // then mark the waiting case admitted — atomically. Any failure leaves
+    // the waiting case untouched and returns a clear Arabic error.
+    const deptId = parseInt(extraData.admitToDepartmentId, 10);
+    const [dept] = await db.select().from(departmentsTable).where(eq(departmentsTable.id, deptId));
+    if (!dept) { res.status(400).json({ error: "القسم المستقبل غير موجود" }); return; }
+    admittedDeptName = dept.name;
+    const [waitingFull] = await db.select().from(waitingCasesTable).where(eq(waitingCasesTable.id, params.data.id));
+    const merged = { ...waitingFull, ...updates } as typeof waitingCasesTable.$inferSelect;
     try {
-      const normalizedName = updated.patientName.trim().replace(/\s+/g, " ").toLocaleLowerCase();
-      const activeCases = await db.select({ id: medicalCasesTable.id, patientName: medicalCasesTable.patientName })
-        .from(medicalCasesTable).where(ne(medicalCasesTable.status, "discharged"));
-      const existingCase = activeCases.find(c => c.patientName.trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedName);
-      if (existingCase) {
-        await db.update(medicalCasesTable).set({ departmentId: parseInt(extraData.admitToDepartmentId, 10), age: updated.age, diagnosis: updated.diagnosis, parentPhone: updated.parentPhone, nationalId: updated.nationalId, status: "active", updatedAt: new Date() }).where(eq(medicalCasesTable.id, existingCase.id));
-      } else {
-        await db.insert(medicalCasesTable).values({ patientName: updated.patientName, departmentId: parseInt(extraData.admitToDepartmentId, 10), age: updated.age, diagnosis: updated.diagnosis, parentPhone: updated.parentPhone, nationalId: updated.nationalId, caseType: updated.careType as any, artificialRespiration: updated.artificialRespiration as any, centralRoomRequired: updated.centralRoomRequired, status: "active" } as any);
-      }
-    } catch { /* non-critical */ }
+      await ensureJourneyColumns();
+      await ensureServiceRequestsTable();
+      updated = await db.transaction(async (tx) => {
+        const normalizedName = merged.patientName.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+        const activeCases = await tx.select().from(medicalCasesTable).where(ne(medicalCasesTable.status, "discharged"));
+        const existingCase = activeCases.find(c => c.waitingCaseId === merged.id)
+          ?? activeCases.find(c => c.patientName.trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedName);
+        const carried = {
+          patientName: merged.patientName,
+          departmentId: deptId,
+          age: merged.age,
+          diagnosis: merged.diagnosis,
+          notes: merged.notes,
+          parentPhone: merged.parentPhone,
+          nationalId: merged.nationalId,
+          fileNumber: merged.fileNumber,
+          address: merged.address,
+          emergencyNumber: merged.emergencyNumber,
+          medicalReport: merged.medicalReport,
+          medicalReportName: merged.medicalReportName,
+          medicalReportData: merged.medicalReportData,
+          emergencyArrivalAt: merged.createdAt,
+          waitingCaseId: merged.id,
+          caseType: merged.careType as any,
+          artificialRespiration: merged.artificialRespiration as any,
+        };
+        let caseId: number;
+        if (existingCase) {
+          // Fill blanks from emergency data; never overwrite inpatient data.
+          const fill: Record<string, unknown> = { departmentId: deptId, waitingCaseId: merged.id, updatedAt: new Date() };
+          for (const [k, v] of Object.entries(carried)) {
+            if (k === "departmentId" || k === "waitingCaseId") continue;
+            if ((existingCase as any)[k] == null && v != null) fill[k] = v;
+          }
+          await tx.update(medicalCasesTable).set(fill as any).where(eq(medicalCasesTable.id, existingCase.id));
+          caseId = existingCase.id;
+        } else {
+          const [created] = await tx.insert(medicalCasesTable)
+            .values({ ...carried, status: "active", admissionDate: new Date() } as any)
+            .returning({ id: medicalCasesTable.id });
+          caseId = created.id;
+        }
+        await tx.update(serviceRequestsTable).set({ caseId, updatedAt: new Date() })
+          .where(eq(serviceRequestsTable.waitingCaseId, merged.id));
+        await tx.update(waitingAttachmentsTable).set({ caseId })
+          .where(eq(waitingAttachmentsTable.waitingCaseId, merged.id));
+        const [row] = await tx.update(waitingCasesTable).set(updates as any)
+          .where(eq(waitingCasesTable.id, params.data.id)).returning();
+        return row;
+      });
+    } catch (err) {
+      logger.error({ err, waitingCaseId: params.data.id }, "Emergency admission conversion failed");
+      res.status(500).json({ error: "تعذر إتمام الدخول للقسم — لم تتغير حالة الطوارئ، حاول مرة أخرى" });
+      return;
+    }
+  } else {
+    await db.update(waitingCasesTable).set(updates as any).where(eq(waitingCasesTable.id, params.data.id));
+    const [row] = await db.select().from(waitingCasesTable).where(eq(waitingCasesTable.id, params.data.id));
+    updated = row;
   }
 
   if (body.data.status && body.data.status !== existing.status) {
@@ -183,9 +235,12 @@ router.patch("/waiting-cases/:id", requirePageAccess("/waiting-cases", "edit"), 
       "waiting_case",
       updated.id,
       updated.patientName,
-      extraData.exitReason ? `السبب: ${extraData.exitReason}` : null,
+      extraData.exitReason ? `السبب: ${extraData.exitReason}` : (admittedDeptName ? `القسم: ${admittedDeptName}` : null),
       getCurrentUserName(req.headers.cookie)
     );
+    if (isAdmission) {
+      notifyEvent(`🏥 دخول من الطوارئ: ${updated.patientName}${updated.age ? ` — السن ${updated.age}` : ""} — قسم ${admittedDeptName}${updated.diagnosis ? `\nالتشخيص: ${updated.diagnosis}` : ""}`);
+    }
   }
 
   res.json(updated);

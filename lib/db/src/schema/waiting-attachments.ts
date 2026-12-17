@@ -6,6 +6,7 @@ export type WaitingAttachmentCategory = typeof waitingAttachmentCategoryValues[n
 export const waitingAttachmentsTable = pgTable("waiting_case_attachments", {
   id: serial("id").primaryKey(),
   waitingCaseId: integer("waiting_case_id").notNull(),
+  caseId: integer("case_id"),
   category: text("category").notNull(),
   fileName: text("file_name").notNull(),
   mimeType: text("mime_type").notNull(),

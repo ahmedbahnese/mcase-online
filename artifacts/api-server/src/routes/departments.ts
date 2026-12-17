@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { desc, eq, count } from "drizzle-orm";
+import { desc, eq, ne, count } from "drizzle-orm";
 import { db, departmentsTable, medicalCasesTable } from "@workspace/db";
 import { GetDepartmentParams } from "@workspace/api-zod";
 import { logAction } from "./audit-logs";
@@ -17,7 +17,7 @@ router.get("/departments", requireAnyPageAccess(["/dashboard", "/add-case", "/wa
       count: count(),
     })
     .from(medicalCasesTable)
-    .where(eq(medicalCasesTable.status, "active"))
+    .where(ne(medicalCasesTable.status, "discharged"))
     .groupBy(medicalCasesTable.departmentId);
 
   const countMap = new Map(activeCounts.map((r) => [r.departmentId, Number(r.count)]));
@@ -56,7 +56,7 @@ router.get("/departments/:id", requireAnyPageAccess(["/dashboard", "/add-case", 
     .limit(getPagination(req, 100).limit)
     .offset(getPagination(req, 100).offset);
 
-  const activeCasesCount = cases.filter((c) => c.status === "active").length;
+  const activeCasesCount = cases.filter((c) => c.status !== "discharged").length;
 
   res.json({
     ...department,

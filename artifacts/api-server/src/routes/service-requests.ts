@@ -4,6 +4,7 @@ import { db, medicalCasesTable, serviceRequestsTable, waitingCasesTable } from "
 import { logAction } from "./audit-logs";
 import { getCurrentUserName, hasPageAccess } from "../middleware/auth";
 import { ensureServiceRequestsTable, SERVICE_REQUEST_STATUSES, SERVICE_REQUEST_TYPES, SERVICE_TYPE_AR } from "../lib/service-requests";
+import { notifyEvent } from "./messaging";
 
 const router: IRouter = Router();
 
@@ -74,6 +75,7 @@ router.post("/service-requests", async (req, res): Promise<void> => {
     requestedBy,
   }).returning();
   await logAction(`طلب ${SERVICE_TYPE_AR[type]}`, "service_request", created.id, patientName, JSON.stringify({ type, title }), requestedBy);
+  notifyEvent(`🧾 طلب ${SERVICE_TYPE_AR[type]} جديد: «${title}» — المريض ${patientName}${created.details ? `\n${created.details}` : ""} (طلب رقم ${created.id})`);
   res.status(201).json(created);
 });
 
@@ -101,6 +103,9 @@ router.patch("/service-requests/:id", async (req, res): Promise<void> => {
     .where(eq(serviceRequestsTable.id, id)).returning();
   await logAction(`تحديث طلب ${SERVICE_TYPE_AR[existing.type]}`, "service_request", id, existing.patientName,
     JSON.stringify({ status: updated.status, result: updated.result }), getCurrentUserName(req.headers.cookie));
+  if (updated.status === "done" && existing.status !== "done") {
+    notifyEvent(`✅ نتيجة ${SERVICE_TYPE_AR[existing.type]} جاهزة: «${updated.title}» — المريض ${updated.patientName}${updated.result ? `\nالنتيجة: ${updated.result}` : ""} (طلب رقم ${updated.id})`);
+  }
   res.json(updated);
 });
 

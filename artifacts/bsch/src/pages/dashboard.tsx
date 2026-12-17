@@ -38,7 +38,7 @@ function exportCasesExcel(cases: any[], depts: any[], hospitalName: string, repo
 function GroupCasesDialog({ deptIds, groupLabel, open, onClose }: {
   deptIds: number[]; groupLabel: string; open: boolean; onClose: () => void; groupKey: string;
 }) {
-  const { data: cases, isLoading } = useGetCases({ status: "active" } as any);
+  const { data: cases, isLoading } = useGetCases({ status: "not_discharged" } as any);
   const { data: depts } = useGetDepartments();
   const { hospital_name, logo_base64, watermark_enabled } = useAppSettings();
   const [fontSize, setFontSize] = useState([12]);

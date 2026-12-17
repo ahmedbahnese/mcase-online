@@ -222,7 +222,7 @@ export default function PrintReports() {
   const [includeReception, setIncludeReception] = useState(false);
 
   const { data: departments } = useGetDepartments();
-  const { data: allCases, refetch } = useGetCases({ status: "active" } as any);
+  const { data: allCases, refetch } = useGetCases({ status: "not_discharged" } as any);
   const { data: waitingServo } = useGetWaitingCases({ section: "servo", status: "waiting" } as any);
   const { data: waitingReception } = useGetWaitingCases({ section: "reception", status: "waiting" } as any);
 

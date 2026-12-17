@@ -3,6 +3,7 @@ import { db, departmentsTable, settingsTable } from "@workspace/db";
 import { logger } from "./logger";
 import { hashPassword } from "./passwords";
 import { ensureServiceRequestsTable } from "./service-requests";
+import { ensureJourneyColumns } from "./journey-columns";
 
 let initialized: Promise<void> | null = null;
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -60,6 +61,7 @@ async function seedDatabase(): Promise<void> {
       await db.insert(settingsTable).values(seedSettings).onConflictDoNothing({ target: settingsTable.key });
       // Self-heal the pharmacy/radiology/lab requests table (idempotent).
       await ensureServiceRequestsTable();
+      await ensureJourneyColumns();
       logger.info({ attempt }, "PostgreSQL seed completed");
       return;
     } catch (error) {

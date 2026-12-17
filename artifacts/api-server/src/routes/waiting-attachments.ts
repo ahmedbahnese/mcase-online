@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { and, asc, eq } from "drizzle-orm";
 import { db, waitingAttachmentsTable, waitingCasesTable } from "@workspace/db";
-import { getCurrentUserName, requirePageAccess } from "../middleware/auth";
+import { getCurrentUserName, requireAnyPageAccess, requirePageAccess } from "../middleware/auth";
+import { ensureJourneyColumns } from "../lib/journey-columns";
 import { getPagination } from "../lib/pagination";
 
 const router = Router();
@@ -33,7 +34,15 @@ router.post("/waiting-cases/:id/attachments", requirePageAccess("/waiting-cases"
   res.status(201).json(created);
 });
 
-router.get("/waiting-case-attachments/:id/download", requirePageAccess("/waiting-cases"), async (req, res) => {
+router.get("/cases/:id/attachments", requireAnyPageAccess(["/dashboard", "/add-case", "/waiting-cases"], "view"), async (req, res) => {
+  const caseId = Number(req.params.id);
+  if (!Number.isInteger(caseId)) { res.status(400).json({ error: "معرف الحالة غير صالح" }); return; }
+  await ensureJourneyColumns();
+  const files = await db.select({ id: waitingAttachmentsTable.id, waitingCaseId: waitingAttachmentsTable.waitingCaseId, caseId: waitingAttachmentsTable.caseId, category: waitingAttachmentsTable.category, fileName: waitingAttachmentsTable.fileName, mimeType: waitingAttachmentsTable.mimeType, isCurrent: waitingAttachmentsTable.isCurrent, uploadedBy: waitingAttachmentsTable.uploadedBy, createdAt: waitingAttachmentsTable.createdAt }).from(waitingAttachmentsTable).where(eq(waitingAttachmentsTable.caseId, caseId)).orderBy(asc(waitingAttachmentsTable.createdAt), asc(waitingAttachmentsTable.id));
+  res.json(files);
+});
+
+router.get("/waiting-case-attachments/:id/download", requireAnyPageAccess(["/waiting-cases", "/dashboard", "/add-case"], "view"), async (req, res) => {
   const id = Number(req.params.id);
   const [file] = await db.select().from(waitingAttachmentsTable).where(eq(waitingAttachmentsTable.id, id));
   if (!file) { res.status(404).json({ error: "المرفق غير موجود" }); return; }

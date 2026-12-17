@@ -76,6 +76,22 @@ async function sendTelegram(text: string) {
   return response.json();
 }
 
+/**
+ * Fire-and-forget event notification to the Telegram group and WhatsApp
+ * recipients (respecting each channel's enabled toggle). Failures are
+ * logged only — never break the request that triggered the event.
+ */
+export function notifyEvent(text: string): void {
+  void (async () => {
+    if ((await setting("telegram_enabled")) === "true") {
+      try { await sendTelegram(text); } catch (err) { logger.warn({ err }, "Event notification (Telegram) failed"); }
+    }
+    if ((await setting("whatsapp_enabled")) === "true") {
+      try { await sendWhatsApp(text); } catch (err) { logger.warn({ err }, "Event notification (WhatsApp) failed"); }
+    }
+  })().catch((err) => logger.warn({ err }, "Event notification failed"));
+}
+
 export async function sendAssessmentToConfiguredChannels(caseItem: any) {
   const text = await assessmentText(caseItem);
   const results: Record<string, unknown> = { text };
@@ -248,7 +264,7 @@ interface PendingAction { type: StaffActionType; fields: Record<string, string> 
 interface StaffChatState { history: { role: string; text: string }[]; pendingAction: PendingAction | null; updatedAt: string }
 
 const CARE_TYPES = ["intensive_care_high", "intensive_care_medium", "picu", "incubator", "internal"];
-const DISCHARGE_REASONS = ["improved", "request", "transferred", "death", "internal_transfer"];
+const DISCHARGE_REASONS = ["improved", "request", "transferred", "death", "internal_transfer", "unauthorized"];
 const CONFIRM_RE = /^(نعم|ايوه|أيوه|اه|آه|نفذ|نفّذ|أكد|اكد|تمام نفذ|موافق|ok|yes)[\s.!،]*$/i;
 const CANCEL_RE = /^(لا|لأ|الغي|ألغي|إلغاء|الغاء|cancel)[\s.!،]*$/i;
 const PENDING_TTL_MS = 30 * 60 * 1000;
@@ -450,11 +466,31 @@ async function runReadAction(action: PendingAction): Promise<string> {
   throw new Error("إجراء غير مدعوم");
 }
 
+const normalizeName = (n: string) => n.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+
+/** Same duplicate rule as the UI: exact normalized name among waiting
+ *  emergency cases or non-discharged inpatient cases. */
+async function assertNoDuplicate(patientName: string): Promise<void> {
+  const target = normalizeName(patientName);
+  const waiting = await db.select({ patientName: waitingCasesTable.patientName, section: waitingCasesTable.section })
+    .from(waitingCasesTable).where(eq(waitingCasesTable.status, "waiting"));
+  const dupWaiting = waiting.find(c => normalizeName(c.patientName) === target);
+  if (dupWaiting) throw new Error(`يوجد حالة بنفس الاسم: ${dupWaiting.patientName} — مكانها: قسم الطوارئ (${dupWaiting.section === "servo" ? "السيرفو" : "الاستقبال"})`);
+  const cases = await db.select({ patientName: medicalCasesTable.patientName, departmentId: medicalCasesTable.departmentId })
+    .from(medicalCasesTable).where(ne(medicalCasesTable.status, "discharged"));
+  const dupCase = cases.find(c => normalizeName(c.patientName) === target);
+  if (dupCase) {
+    const [dept] = await db.select({ name: departmentsTable.name }).from(departmentsTable).where(eq(departmentsTable.id, dupCase.departmentId));
+    throw new Error(`يوجد حالة بنفس الاسم: ${dupCase.patientName} — مكانها: ${dept?.name ?? "أحد الأقسام"}`);
+  }
+}
+
 async function executeMutation(action: PendingAction, senderLabel: string): Promise<string> {
   const f = action.fields ?? {};
   const patientName = String(f.patientName ?? "").trim();
   if (action.type === "add_emergency_case") {
     if (!patientName) throw new Error("اسم المريض مطلوب للتنفيذ");
+    await assertNoDuplicate(patientName);
     const careType = CARE_TYPES.includes(f.careType) ? f.careType : "internal";
     const [row] = await db.insert(waitingCasesTable).values({
       patientName, age: f.age || null, diagnosis: f.diagnosis || null,
@@ -467,6 +503,7 @@ async function executeMutation(action: PendingAction, senderLabel: string): Prom
   }
   if (action.type === "add_inpatient_case") {
     if (!patientName) throw new Error("اسم المريض مطلوب للتنفيذ");
+    await assertNoDuplicate(patientName);
     const { dept, departments } = await findDepartment(f.departmentName);
     if (!dept) throw new Error(`القسم «${f.departmentName || "غير محدد"}» غير موجود. الأقسام المتاحة: ${departments.map(d => d.name).join("، ")}`);
     const caseType = CARE_TYPES.includes(f.careType) ? f.careType
@@ -619,7 +656,7 @@ async function runStaffAssistant(opts: { channel: "whatsapp" | "telegram"; sende
         "- add_emergency_case: إضافة حالة لقسم الطوارئ. الحقول: patientName (مطلوب)، age، diagnosis، parentPhone، nationalId، address، careType (intensive_care_high عناية مركزة / picu عناية أطفال / incubator حضانة / internal داخلي).",
         "- add_inpatient_case: حجز دخول لقسم داخلي. الحقول: patientName وdepartmentName (مطلوبان، اسم القسم حرفيًا من القائمة)، age، diagnosis، parentPhone، nationalId، notes.",
         "- transfer_case: نقل حالة بين الأقسام. الحقول: patientName أو caseId، وdepartmentName (القسم المستهدف).",
-        "- discharge_case: تسجيل خروج. الحقول: patientName أو caseId، وdischargeReason (improved تحسن / request طلب الأهل / transferred تحويل خارجي / internal_transfer تحويل داخلي / death وفاة)، وtransferDestination اختياري.",
+        "- discharge_case: تسجيل خروج. الحقول: patientName أو caseId، وdischargeReason (improved تحسن / request طلب الأهل / transferred تحويل خارجي / internal_transfer تحويل داخلي / death وفاة / unauthorized خروج دون إذن)، وtransferDestination اختياري.",
         "- edit_case: تعديل بيانات حالة. الحقول: patientName أو caseId، وأي من diagnosis/parentPhone/notes/age/symptoms/treatment/parentName/nationalId/fileNumber بالقيم الجديدة.",
         "- delete_waiting_case: حذف حالة من قسم الطوارئ. الحقول: patientName أو caseId.",
         "- create_service_request: طلب صيدلية أو أشعة أو معمل لمريض (يُربط تلقائيًا بحالته إن وُجدت). الحقول: serviceType (pharmacy/radiology/lab، مطلوب)، title (اسم الدواء أو الفحص أو التحليل، مطلوب)، patientName (مطلوب)، details (الجرعة أو ملاحظات، اختياري). أمثلة: «اطلب تحليل صورة دم لمحمد أحمد»، «اطلب أشعة صدر لسارة علي»، «اصرف مضاد حيوي لمحمد أحمد جرعة كذا».",

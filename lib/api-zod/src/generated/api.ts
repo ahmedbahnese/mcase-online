@@ -115,7 +115,7 @@ export const GetCasesQueryParams = zod.object({
   "patientName": zod.coerce.string().nullish(),
   "nationalId": zod.coerce.string().nullish(),
   "fileNumber": zod.coerce.string().nullish(),
-  "status": zod.union([zod.literal('active'),zod.literal('recovering'),zod.literal('discharged'),zod.literal('critical'),zod.literal(null)]).nullish(),
+  "status": zod.union([zod.literal('active'),zod.literal('recovering'),zod.literal('discharged'),zod.literal('critical'),zod.literal('not_discharged'),zod.literal(null)]).nullish(),
   "artificialRespiration": zod.union([zod.literal('high_frequency'),zod.literal('vent'),zod.literal('cpap'),zod.literal('hfnc'),zod.literal('standby'),zod.literal('box'),zod.literal('no'),zod.literal(null)]).nullish()
 })
 

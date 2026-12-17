@@ -1,6 +1,7 @@
 import { useState, useEffect, memo, type ReactNode } from "react";
 import { useLocation, useParams } from "wouter";
-import { useGetCase, useUpdateCase, useDeleteCase, useCreateCase, useGetDepartments, useGetMe } from "@workspace/api-client-react";
+import { useGetCase, useUpdateCase, useDeleteCase, useGetDepartments, useGetMe } from "@workspace/api-client-react";
+import { apiGet } from "@/lib/api";
 import {
   ArrowLeft, User, Calendar, Wind, Trash2, Edit, Save, X, Stethoscope,
   ArrowRightLeft, CheckCircle, XCircle, HeartPulse, Building2, Hospital
@@ -110,7 +111,6 @@ export default function CaseDetail() {
   const { data: currentUser } = useGetMe();
   const updateCase  = useUpdateCase();
   const deleteCase  = useDeleteCase();
-  const createCase  = useCreateCase();
   const { data: allDepartments } = useGetDepartments();
 
   const [editData, setEditData] = useState<Record<string, any>>({});
@@ -126,6 +126,22 @@ export default function CaseDetail() {
       setEditData({ ...patient });
     }
   }, [patient, isEditing]);
+
+  const [attachments, setAttachments] = useState<any[]>([]);
+  useEffect(() => {
+    if (caseId) void apiGet<any[]>(`/api/cases/${caseId}/attachments`).then(setAttachments).catch(() => setAttachments([]));
+  }, [caseId]);
+  const downloadAttachment = async (attId: number) => {
+    try {
+      const file = await apiGet<any>(`/api/waiting-case-attachments/${attId}/download`);
+      const blob = await (await fetch(file.fileData)).blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url; link.download = file.fileName; link.rel = "noopener"; link.style.display = "none";
+      document.body.appendChild(link); link.click();
+      window.setTimeout(() => { link.remove(); URL.revokeObjectURL(url); }, 1500);
+    } catch (error: any) { toast.error(error?.message || "تعذر تحميل المرفق"); }
+  };
 
   if (isLoading) return <div className="p-8"><Skeleton className="h-[600px] w-full" /></div>;
   if (!patient) return <div className="p-8 text-center text-xl text-muted-foreground">الحالة غير موجودة</div>;
@@ -163,7 +179,7 @@ export default function CaseDetail() {
     });
   };
 
-  const isPendingDischarge = updateCase.isPending || createCase.isPending;
+  const isPendingDischarge = updateCase.isPending;
 
   const openDischargeDialog = () => {
     setDischargeMode(null);
@@ -214,41 +230,18 @@ export default function CaseDetail() {
 
     } else if (dischargeMode === "transfer" && transferType === "internal") {
       const targetDept = (allDepartments as any[] ?? []).find((d: any) => d.id.toString() === transferDeptId);
-      // 1. Create new case in target department with same patient data
-      createCase.mutate({
-        data: {
-          departmentId: parseInt(transferDeptId),
-          patientName:           patient.patientName,
-          age:                   patient.age           || undefined,
-          diagnosis:             patient.diagnosis     || undefined,
-          symptoms:              patient.symptoms      || undefined,
-          treatment:             patient.treatment     || undefined,
-          notes:                 patient.notes         || undefined,
-          parentName:            patient.parentName    || undefined,
-          parentPhone:           patient.parentPhone   || undefined,
-          nationalId:            patient.nationalId    || undefined,
-          fileNumber:            patient.fileNumber    || undefined,
-          mobe:                  patient.mobe          || undefined,
-          artificialRespiration: (patient.artificialRespiration ?? "no") as any,
-          caseType:              (patient.caseType     ?? "intensive_care_high") as any,
-          status:                "active"              as any,
-        }
+      // Internal transfer moves THIS case (same record, history preserved in
+      // the audit log) — no new case, no fake discharge.
+      updateCase.mutate({
+        id: caseId,
+        data: { departmentId: parseInt(transferDeptId) } as any,
       }, {
         onSuccess: () => {
-          // 2. Discharge current case as internal transfer
-          updateCase.mutate({
-            id: caseId,
-            data: { status: "discharged", dischargeReason: "internal_transfer", transferDestination: targetDept?.name ?? "" } as any
-          }, {
-            onSuccess: () => {
-              toast.success(`تم تحويل الحالة إلى ${targetDept?.name ?? "القسم المختار"}`);
-              setShowDischargeDialog(false);
-              refetch();
-            },
-            onError: (e: any) => toast.error("خطأ في تسجيل الخروج: " + (e?.message ?? "")),
-          });
+          toast.success(`تم نقل الحالة إلى ${targetDept?.name ?? "القسم المختار"}`);
+          setShowDischargeDialog(false);
+          refetch();
         },
-        onError: (e: any) => toast.error("خطأ في إنشاء الحالة بالقسم الجديد: " + (e?.response?.data?.error ?? e?.message ?? "")),
+        onError: (e: any) => toast.error("خطأ في النقل: " + (e?.response?.data?.error ?? e?.message ?? "")),
       });
     }
   };
@@ -381,7 +374,7 @@ export default function CaseDetail() {
                           ))}
                       </SelectContent>
                     </Select>
-                    <p className="text-xs text-muted-foreground">ستُنشأ حالة جديدة في القسم المختار بنفس بيانات المريض</p>
+                    <p className="text-xs text-muted-foreground">ستنتقل نفس الحالة بكل بياناتها وتاريخها إلى القسم المختار</p>
                   </div>
                 )}
 
@@ -542,6 +535,31 @@ export default function CaseDetail() {
             </CardContent>
           </Card>
         </div>
+
+        {((patient as any).emergencyArrivalAt || (patient as any).address || (patient as any).emergencyNumber || (patient as any).medicalReport || attachments.length > 0) && (
+          <Card className="border-red-100 bg-red-50/30 mt-4">
+            <CardHeader className="pb-2 pt-4">
+              <CardTitle className="text-sm text-red-700">بيانات قسم الطوارئ</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              {(patient as any).emergencyArrivalAt && <p><span className="text-muted-foreground">وقت الوصول للطوارئ: </span>{formatDateAr((patient as any).emergencyArrivalAt)}</p>}
+              {(patient as any).address && <p><span className="text-muted-foreground">العنوان: </span>{(patient as any).address}</p>}
+              {(patient as any).emergencyNumber && <p><span className="text-muted-foreground">رقم الطوارئ: </span><span dir="ltr">{(patient as any).emergencyNumber}</span></p>}
+              {(patient as any).medicalReport && <p className="whitespace-pre-wrap"><span className="text-muted-foreground">التقرير الطبي: </span>{(patient as any).medicalReport}</p>}
+              {attachments.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-muted-foreground">مرفقات الطوارئ:</p>
+                  {attachments.map((file: any) => (
+                    <div key={file.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1 text-xs">
+                      <span className="min-w-0 flex-1 truncate" title={file.fileName}>{file.fileName}</span>
+                      <Button type="button" size="sm" variant="outline" onClick={() => downloadAttachment(file.id)}>تحميل</Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         <div className="mt-4">
           <CaseServiceRequests caseId={Number(id)} />
